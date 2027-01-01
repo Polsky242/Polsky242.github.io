@@ -34,7 +34,7 @@ export class Game {
     this.timers = new Map();
     this.speed = 1;
     state.rolls = [];   // обещания о бросках не переживают перезагрузку страницы
-    if (state.fight?.stage === 'init') state.fight = null;
+    if (['open', 'init'].includes(state.fight?.stage)) state.fight = null;
     for (const h of Object.values(state.heroes)) h.silence = null;
   }
   changed() { this.s.updatedAt = Date.now(); this.onChange(this.s); }
@@ -119,7 +119,7 @@ export class Game {
   noHero(name) { return { error: `Героя «${name}» нет. Герои: ${this.party().map(h => h.name).join(', ') || 'никого'}.` }; }
   noEnemy(name) {
     const list = (this.s.fight?.enemies || []).filter(e => !e.dead).map(e => e.name);
-    return { error: this.s.fight ? `Врага «${name}» нет. Враги: ${list.join(', ')}.` : 'Сейчас нет боя. Сначала вызови start_fight.' };
+    return { error: this.s.fight ? `Врага «${name}» нет. Враги: ${list.join(', ')}.` : 'Сейчас нет боя. Напасть можно через ask_attack, начать общую драку через start_fight.' };
   }
 
   start() {
@@ -276,23 +276,63 @@ export class Game {
     return { ...out, дальше: this.nextTurn() };
   }
 
-  async attack({ hero, enemy, weapon, mode, keep_turn }) {
+  /** В бою с ИИ-мастером действует только тот, чей ход. Мастер-человек решает сам. Возвращает отказ или null. */
+  notYet(id) {
+    const f = this.s.fight;
+    if (!f || this.s.master.kind !== 'ai') return null;
+    if (f.stage !== 'on') return { error: 'Идёт бросок инициативы. Дождись порядка хода.' };
+    const now = f.order[f.turn];
+    if (!now || now.id === id || (now.k === 'e' && f.enemies.some(e => e.id === id))) return null;
+    return { error: `Сейчас ходит ${this.turnName(now)}. Действие не состоялось. Ответь только: «Сейчас не твой ход».` };
+  }
+  /** Одна атака за раз: вторая не начнётся, пока не упали кубики первой. */
+  async attack(a) {
+    if (this.striking) return { error: 'Прошлая атака ещё не закончена, дождись её броска.' };
+    this.striking = true;
+    try { return await this.strike(a); } finally { this.striking = false; }
+  }
+  async strike({ hero, enemy, weapon, mode, keep_turn, foe_hp, foe_armor, others }) {
     const h = this.hero(hero);
     if (!h) return this.noHero(hero);
-    const e = this.enemy(enemy);
+    if (h.down) return { error: `${h.name} без сознания и не может атаковать.` };
+    const wait = this.notYet(h.pid);
+    if (wait) return wait;
+    const rival = this.party().find(x => x.pid !== h.pid && (norm(x.name) === norm(enemy) || norm(x.name).split(' ')[0] === norm(enemy)));
+    if (rival && !this.enemy(enemy)) return this.duel(h, rival, weapon, mode, keep_turn);
+    // Бой ещё не идёт: первый удар бросаем сразу, а инициативу уже после него.
+    const first = !this.s.fight && this.s.master.kind === 'ai';
+    if (first) {
+      if (!norm(enemy)) return { error: 'Назови, кого бьёт герой.' };
+      const list = this.foesFrom([{ name: enemy, hp: foe_hp, armor: foe_armor }, ...(Array.isArray(others) ? others : [])]);
+      this.s.fight = { stage: 'open', round: 1, turn: 0, order: [], enemies: list };
+      this.log('fight', `${h.name} нападает: ${list[0].name}`, { pid: h.pid }); this.changed();
+    }
+    const e = first ? this.s.fight.enemies[0] : this.enemy(enemy);
     if (!e) return this.noEnemy(enemy);
     if (e.dead) return { error: `${e.name} уже повержен.` };
-    if (h.down) return { error: `${h.name} без сознания и не может атаковать.` };
     const q = norm(weapon), w = (q && h.weapons.find(x => norm(x.name) === q || norm(x.name).includes(q) || q.includes(norm(x.name)))) || h.weapons[0];
-    if (h.silence && w.magic) return { error: `${h.name} под безмолвием и не может колдовать. Подойдёт обычное оружие или жест.` };
+    if (h.silence && w.magic) { if (first) this.s.fight = null; return { error: `${h.name} под безмолвием и не может колдовать. Подойдёт обычное оружие или жест.` }; }
     let m = Game.mode(mode);
     if (e.exposed) { m = m === 'dis' ? 'normal' : 'adv'; e.exposed = false; }
     const res = await this.askRoll({
       pid: h.pid, kind: 'attack', label: `атака, ${w.name.toLowerCase()}`, reason: `Цель: ${e.name}`, target: e.id,
       groups: [{ n: 1, s: 20 }], bonus: attackBonus(h, w), dc: e.ac, mode: m,
     });
-    if (!res.ok) return this.pass({ герой: h.name, итог: 'ПРОМАХ', выпало: res.pick, всего: res.total, ...critNote(res) }, keep_turn);
-    return this.pass({ герой: h.name, итог: 'ПОПАДАНИЕ', ...critNote(res), ...(await this.damageRoll(h, e, w.dice, { type: w.type, bonus: h.stats[w.stat] + sumFx(h, 'dmg'), crit: res.crit === 'hit', label: 'урон' })) }, keep_turn);
+    const out = !res.ok ? { герой: h.name, итог: 'ПРОМАХ', выпало: res.pick, всего: res.total, ...critNote(res) }
+      : { герой: h.name, итог: 'ПОПАДАНИЕ', ...critNote(res), ...(await this.damageRoll(h, e, w.dice, { type: w.type, bonus: h.stats[w.stat] + sumFx(h, 'dmg'), crit: res.crit === 'hit', label: 'урон' })) };
+    if (first && this.s.fight?.stage === 'open') return { ...out, бой: 'начался', ...(await this.initiative()) };
+    return this.pass(out, keep_turn);
+  }
+  /** Герой бьёт героя: те же кубики, что и по врагу. */
+  async duel(h, foe, weapon, mode, keep_turn) {
+    if (foe.down) return { error: `${foe.name} уже без сознания.` };
+    const q = norm(weapon), w = (q && h.weapons.find(x => norm(x.name).includes(q) || q.includes(norm(x.name)))) || h.weapons[0];
+    const res = await this.askRoll({ pid: h.pid, kind: 'attack', label: `атака, ${w.name.toLowerCase()}`, reason: `Цель: ${foe.name}`, groups: [{ n: 1, s: 20 }], bonus: attackBonus(h, w), dc: armorOf(foe), mode: Game.mode(mode) });
+    if (!res.ok) return this.pass({ герой: h.name, цель: foe.name, итог: 'ПРОМАХ' }, keep_turn);
+    const p = parseDice(w.dice), dmg = await this.askRoll({ pid: h.pid, kind: 'damage', label: 'урон', reason: `Цель: ${foe.name}`, groups: [{ n: p.n * (res.crit === 'hit' ? 2 : 1), s: p.s }], bonus: p.flat + h.stats[w.stat] + sumFx(h, 'dmg') });
+    const out = this.hurtHero(foe, dmg.total, w.type);
+    this.log('hurt', `${foe.name} теряет ${out.took} здоровья, бьёт ${h.name}`, { pid: foe.pid }); this.changed();
+    return this.pass({ герой: h.name, цель: foe.name, итог: 'ПОПАДАНИЕ', урон: out.took, у_цели_осталось: foe.down ? '0, без сознания' : `${foe.hp} из ${foe.maxHp}` }, keep_turn);
   }
 
   /** Бросок урона героя по врагу. Добавки от «Удара исподтишка» и подобных тратятся здесь. */
@@ -338,8 +378,7 @@ export class Game {
     return h.hp - was;
   }
 
-  async startFight({ enemies }) {
-    if (this.s.fight) return { error: 'Бой уже идёт.' };
+  foesFrom(enemies) {
     const list = [];
     for (const raw of (Array.isArray(enemies) ? enemies : []).slice(0, 8)) {
       const known = this.bestiary(raw.name), n = clamp(Math.round(Number(raw.count) || 1), 1, 8);
@@ -353,10 +392,20 @@ export class Game {
         });
       }
     }
+    return list;
+  }
+  async startFight({ enemies }) {
+    if (this.s.fight) return { error: 'Бой уже идёт.' };
+    const list = this.foesFrom(enemies);
     if (!list.length) return { error: 'Назови хотя бы одного врага.' };
-    const heroes = this.party();
     this.s.fight = { stage: 'init', round: 1, turn: 0, order: [], enemies: list };
     this.log('fight', `Бой: ${list.map(e => e.name).join(', ')}`);
+    return this.initiative();
+  }
+  /** Все бросают инициативу, сайт выстраивает очередь. */
+  async initiative() {
+    const heroes = this.party(), list = this.s.fight.enemies;
+    this.s.fight.stage = 'init'; this.changed();
     const rolls = await Promise.all(heroes.map(h => h.down ? { total: 0 } : this.askRoll({
       pid: h.pid, kind: 'init', label: 'инициатива', reason: 'Кто ходит раньше', groups: [{ n: 1, s: 20 }], bonus: h.stats.dex,
     })));
@@ -428,6 +477,8 @@ export class Game {
     if (!e) return this.noEnemy(enemy);
     if (!h) return this.noHero(hero);
     if (e.dead) return { error: `${e.name} уже повержен.` };
+    const wait = this.notYet(e.id);
+    if (wait) return wait;
     let m = Game.mode(mode);
     if (e.dis > 0) { e.dis--; m = m === 'adv' ? 'normal' : 'dis'; }
     const res = await this.askRoll({
@@ -471,17 +522,24 @@ export class Game {
   }
 
   async ability(args) {
-    const out = await this.applyAbility(args), id = out.id;
+    // Боевое заклинание вне боя: цель становится врагом, потом все бросают инициативу.
+    const h = this.hero(args.hero), q = norm(args.ability), a = h?.abilities.find(x => q && (norm(x.name).includes(q) || q.includes(norm(x.name)))), fx = a && ABILITIES[a.id].fx;
+    const first = !!fx && !this.s.fight && this.s.master.kind === 'ai' && !!norm(args.target) && a.left > 0 && !h.silence && (['hit', 'auto', 'blast'].includes(fx.t) || (fx.t === 'foe' && fx.who === 'enemy')) && !this.party().some(x => norm(x.name) === norm(args.target));
+    if (first) { this.s.fight = { stage: 'open', round: 1, turn: 0, order: [], enemies: this.foesFrom([{ name: args.target, hp: args.foe_hp }]) }; this.log('fight', `${h.name} нападает: ${args.target}`, { pid: h.pid }); }
+    const out = await this.applyAbility(args, first), id = out.id;
     delete out.id;
+    if (first && this.s.fight?.stage === 'open') return { ...out, бой: 'начался', ...(await this.initiative()) };
     return ['hit', 'auto', 'blast', 'foe'].includes(ABILITIES[id]?.fx.t) ? this.pass(out, args.keep_turn) : out;
   }
-  async applyAbility({ hero, ability, target }) {
+  async applyAbility({ hero, ability, target }, first) {
     const h = this.hero(hero);
     if (!h) return this.noHero(hero);
     const q = norm(ability), a = h.abilities.find(x => x.id === ability || norm(x.name) === q) || h.abilities.find(x => q && (norm(x.name).includes(q) || q.includes(norm(x.name))));
     if (!a) return { error: `У ${h.name} нет умения «${ability}». Есть: ${h.abilities.map(x => `${x.name} (${x.left})`).join(', ')}.` };
     if (h.silence && ['wizard', 'cleric', 'bard'].includes(h.cls)) return { error: `${h.name} под безмолвием и не может произнести заклинание.` };
     if (a.left <= 0) return { error: `«${a.name}» уже потрачено до отдыха.` };
+    const wait = !first && this.notYet(h.pid);
+    if (wait) return wait;
     const fx = ABILITIES[a.id].fx, needsFoe = ['hit', 'auto'].includes(fx.t) || (fx.t === 'foe' && fx.who === 'enemy');
     const foes = (this.s.fight?.enemies || []).filter(e => !e.dead);
     const e = needsFoe ? (this.enemy(target) || (foes.length === 1 ? foes[0] : null)) : null;
@@ -537,6 +595,8 @@ export class Game {
     const q = norm(item), it = h.items.find(x => norm(x.name) === q) || h.items.find(x => q && (norm(x.name).includes(q.slice(0, 6)) || q.includes(norm(x.name))));
     if (!it) return { error: `У ${h.name} нет предмета «${item}». Есть: ${h.items.map(x => x.name).join(', ')}.` };
     if (it.name !== POTION.name) return { предмет: it.name, заметка: 'Опиши, что выходит. Если предмет потрачен, убери его через give с qty -1.' };
+    const wait = this.notYet(h.pid);
+    if (wait) return wait;
     this.takeItem(h, it, 1);
     const ally = this.hero(target) || h, p = parseDice(POTION.dice);
     const res = await this.askRoll({ pid: h.pid, kind: 'heal', label: 'зелье лечения', reason: ally.name, groups: [{ n: p.n, s: p.s }], bonus: p.flat });
@@ -603,6 +663,18 @@ export class Game {
     if (allowed.includes(scene)) this.s.scene = scene;
     this.log('scene', this.s.place); this.changed();
     return { место: this.s.place, дальше: 'Сюжет их больше не держит. Опиши место и последствия их выбора, потом отдай слово игрокам.' };
+  }
+  /** Гибель насовсем. Место освобождается, игрок создаёт нового героя. */
+  killHero({ hero, cause }) {
+    const h = this.party().find(x => norm(x.name) === norm(hero)) || this.hero(hero);
+    if (!h) return this.noHero(hero);
+    const why = String(cause || '').slice(0, 60), f = this.s.fight, his = f?.stage === 'on' && f.order[f.turn]?.id === h.pid;
+    for (const r of this.s.rolls) if (r.pid === h.pid && r.stage === 'wait') this.spin(r.id);
+    delete this.s.heroes[h.pid];
+    (this.s.fallen ||= []).push({ name: h.name, why });
+    this.log('down', `${h.name} погибает${why ? `: ${why}` : ''}`, { pid: h.pid }); this.changed();
+    const left = this.party().map(x => x.name);
+    return { погиб: h.name, в_живых: left.length ? left : 'никого', заметка: left.length ? 'Игрок может создать нового героя.' : 'Отряд погиб. Расскажи финал и вызови finish_adventure или дождись новых героев, если игроки хотят продолжить.', ...(his && left.length && { дальше: this.nextTurn() }) };
   }
   openChapter(q, quiet) {
     const c = this.chapterBy(q);

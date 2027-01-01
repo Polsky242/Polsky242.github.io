@@ -1,0 +1,16 @@
+import { Game, newState } from '../js/game.js'; import { ADVENTURES } from '../js/adventures/index.js'; import { buildHero } from '../js/rules.js';
+const ok = (c, t) => { console.log(c ? '  ок  ' : ' СБОЙ ', t); if (!c) process.exitCode = 1; }, story = ADVENTURES[0], rolls = [];
+const mk = (kind = 'ai') => { const g = new Game(newState({ room: 'abcdefg', adventure: { id: story.id, title: '', cover: story.cover }, master: { kind } }), { story, onChange() {} }); for (const [p, n] of [['a', 'Торин'], ['b', 'Эльза']]) { g.join({ pid: p, name: n, host: p === 'a' }); g.s.heroes[p] = { pid: p, name: n, hp: 20, maxHp: 20, ac: 12, stats: { str: 2, dex: 1, con: 0, int: 2, wis: 0, cha: 0 }, weapons: [{ name: 'Топор', dice: '1d8', stat: 'str', type: 'рубящий' }], abilities: [{ id: 'x', name: 'x', left: 0 }], items: [], gold: 0, fx: [], next: [], clsName: '', raceName: '', cls: '' }; } g.s.phase = 'game'; const ask = g.askRoll.bind(g); g.askRoll = s => { rolls.push(s.kind); return ask({ ...s, auto: true }); }; g.speed = 1000; return g; };
+let g = mk(); rolls.length = 0; let r = await g.attack({ hero: 'Торин', enemy: 'Мельник', foe_hp: 100, foe_armor: 5, others: [{ name: 'Стражник', hp: 50, count: 2 }] });
+console.log(JSON.stringify(r)); ok(rolls[0] === 'attack', 'кубик атаки падает первым, до инициативы'); ok(rolls.filter(x => x === 'init').length === 2 && g.s.fight.stage === 'on', 'потом инициатива у обоих'); ok(g.s.fight.enemies.length === 3, 'защитники вступили');
+const now = () => { const f = g.s.fight; return f.order[f.turn]; };
+for (let i = 0; i < 9 && now().k !== 'h'; i++) g.nextTurn(); const me = now().id, other = me === 'a' ? 'b' : 'a', N = { a: 'Торин', b: 'Эльза' };
+r = await g.attack({ hero: N[other], enemy: 'Мельник' }); ok(/Сейчас ходит/.test(r.error), 'не в свой ход нельзя: ' + r.error);
+r = await g.enemyAttack({ enemy: 'Мельник', hero: 'Торин' }); ok(/Сейчас ходит/.test(r.error), 'враг не бьёт в ход героя');
+const both = await Promise.all([g.attack({ hero: N[me], enemy: 'Мельник' }), g.attack({ hero: N[me], enemy: 'Мельник' })]); ok(both[0].итог && both[1].error, 'две атаки сразу не проходят'); ok(both[0].дальше && now().id !== me, 'ход перешёл дальше');
+g = mk(); let hit = 0; for (let i = 0; i < 12; i++) { r = await g.attack({ hero: 'Торин', enemy: 'Эльза' }); if (r.итог === 'ПОПАДАНИЕ') hit++; if (r.error) break; } ok(hit && g.s.heroes.b.hp < 20 && g.s.heroes.a.hp === 20 && !g.s.fight, 'герой бьёт героя настоящими кубиками');
+g = mk(); for (let i = 0; i < 20 && !/победа|окончен/.test(JSON.stringify(r)); i++) { g.s.fight = null; r = await g.attack({ hero: 'Торин', enemy: 'Нищий', foe_hp: 1, foe_armor: 5 }); } ok(!g.s.fight, 'слабую цель можно уложить с первого удара, боя нет');
+g = mk(); await g.startFight({ enemies: [{ name: 'Палач', hp: 50 }] }); r = g.killHero({ hero: 'Торин', cause: 'казнь' });
+ok(!g.s.heroes.a && g.party().length === 1 && g.s.fallen[0].name === 'Торин', 'герой погиб насовсем'); for (let i = 0; i < 6; i++) ok(g.nextTurn().ходит !== 'Торин', 'мёртвый не ходит');
+r = g.killHero({ hero: 'Эльза', cause: 'казнь' }); ok(r.в_живых === 'никого', 'отряд погиб, мастер об этом знает'); g.endFight(); g.setHero('a', { name: 'Новый', cls: 'fighter', race: 'human' }); ok(g.s.heroes.a?.name === 'Новый', 'игрок создал нового героя');
+process.exit();

@@ -158,7 +158,7 @@ export function Lobby() {
         ${Array.from({ length: Math.max(0, SEATS - list.length) }, (_, i) => html`<li key=${'e' + i} class="empty"><div><span>Свободное место</span></div></li>`)}</ul></section>
       <section><h2>Мастер</h2>${session.isHost
         ? html`<div class="picks">${(ai || hasBrain()) && html`<${Choice} on=${ai} title="ИИ-мастер" onClick=${() => session.setMaster('ai')} />`}${list.map(p => html`<${Choice} key=${p.pid} on=${p.pid === gm} title=${p.name} onClick=${() => session.setMaster(p.pid)} />`)}</div>`
-        : html`<p>${ai ? 'Игру ведёт ИИ. Он отвечает на действия и вопросы. Перебить его можно словом «Мастер».' : `Игру ведёт ${s.players[gm]?.name || 'кто-то из вас'}.`}</p>`}</section>
+        : html`<p>${ai ? 'Игру ведёт ИИ. Он отвечает, только когда его зовут: «Мастер, я открываю дверь».' : `Игру ведёт ${s.players[gm]?.name || 'кто-то из вас'}.`}</p>`}</section>
       <div class="lobby-go">
         ${me !== gm && html`<button class=${cx('btn large', !hero && 'main')} onClick=${() => setBuild(true)}>${hero ? 'Изменить героя' : 'Создать героя'}</button>`}
         ${session.isHost ? html`<button class="btn main large" disabled=${!ready} onClick=${() => session.start()}>Начать игру</button>` : hero || me === gm ? html`<p class="hint">Всё готово. Игру начинает хозяин комнаты.</p>` : ''}

@@ -1,0 +1,15 @@
+import { chromium } from 'playwright-core';
+import { env, player, sleep } from './env.mjs';
+const e = await env(); const ok = (c, t) => console.log(c ? '  ок  ' : ' СБОЙ ', t);
+const get = (p, f) => p.evaluate(`(async () => { const { session: s } = await import('/js/session.js'); return (${f})(s); })()`);
+const until = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch {} await sleep(150); } return false; };
+const host = await player({ name: 'хозяин' }), g1 = await player({ name: 'гость', mobile: true, size: { width: 390, height: 844 } });
+await host.goto(e.url); await host.click('text=Создать комнату'); await host.click('.pick:has-text("Кто-то из нас")'); await host.fill('#my-name', 'Глеб'); await host.click('text=Открыть комнату'); await host.waitForSelector('text=За столом'); const link = await host.inputValue('.copy input');
+await g1.goto(link); await g1.fill('#guest-name', 'Оля'); await g1.click('text=Войти'); await g1.waitForSelector('text=За столом');
+const b = await chromium.launch({ channel: 'chrome', args: ['--no-sandbox', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }); const bad = await (await b.newContext({ viewport: { width: 1000, height: 800 } })).newPage();
+await bad.addInitScript(() => { RTCPeerConnection.prototype.addIceCandidate = async () => {}; Object.defineProperty(RTCPeerConnection.prototype, 'onicecandidate', { set() {}, get() { return null; } }); });
+await bad.goto(link); await bad.fill('#guest-name', 'Дима'); await bad.click('text=Войти'); ok(await until(() => bad.$('text=Соединяюсь с хозяином'), 6000), 'видно, что комната нашлась'); ok(await until(() => bad.$('text=прямое соединение не проходит'), 26000), 'понятно, почему не соединяется'); await bad.click('summary'); await sleep(1700); await bad.screenshot({ path: 'out/e1.png' }); console.log((await bad.textContent('.trace pre')).split('\n').slice(1).join('\n'));
+await sleep(3000); ok(!(await host.$('text=голос пока не соединился')) && !(await g1.$('text=голос пока не соединился')), 'ложной тревоги про голос нет'); ok(await get(host, 's => Object.keys(s.s.players).length === 2'), 'недозвонившийся не занял место');
+await get(host, 's => { for (const c of s.link.calls.values()) { c.ice = "failed"; } s.link.mute = new Map([[Object.keys(s.s.players).find(p => p !== s.me.pid), 1]]); s.emit(); }'); await sleep(300); ok(await host.$('text=голос пока не соединился'), 'о неслышном друге предупреждаем'); await host.screenshot({ path: 'out/e2.png' });
+await host.reload(); await host.waitForSelector('text=Вернуться за стол'); await g1.screenshot({ path: 'out/e3.png' });
+await b.close(); console.log('ошибок', host.errors.length + g1.errors.length); e.stop();

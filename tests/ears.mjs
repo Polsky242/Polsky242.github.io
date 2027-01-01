@@ -1,0 +1,16 @@
+import { env, player, sleep, gem } from './env.mjs';
+const e = await env(); const ok = (c, t) => console.log(c ? '  ок  ' : ' СБОЙ ', t);
+const get = (p, f) => p.evaluate(`(async () => { const { session: s } = await import('/js/session.js'); return (${f})(s); })()`);
+const until = async (fn, ms = 9000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch {} await sleep(80); } return false; };
+const p = await player({ name: 'хозяин' });
+await p.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { const x = new AudioContext(), o = x.createOscillator(), g = x.createGain(), d = x.createMediaStreamDestination(), nz = x.createBufferSource(), ng = x.createGain(), b = x.createBuffer(1, x.sampleRate * 2, x.sampleRate), c = b.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1; nz.buffer = b; nz.loop = true; ng.gain.value = 0; nz.connect(ng).connect(d); nz.start(); o.type = 'sawtooth'; o.frequency.value = 160; g.gain.value = 0; o.connect(g).connect(d); o.start(); await x.resume(); window.__noise = v => { ng.gain.value = v; }; window.__say = (v, ms) => { g.gain.value = v; return new Promise(r => setTimeout(() => { g.gain.value = 0; r(); }, ms)); }; return d.stream; }; });
+await p.goto(e.url); await p.click('text=Создать комнату'); await p.fill('#my-name', 'Глеб'); await p.fill('#gemini-key', 'x'); await p.click('text=Открыть комнату'); await p.waitForSelector('#mic-pick'); await p.screenshot({ path: 'out/k1.png', fullPage: true });
+await p.click('text=Создать героя'); await p.fill('#hero-name', 'Торин'); await p.click('.build-side .btn.main'); gem.script = async (t, S) => { await S.speak('Слышу.', 300); S.done(); }; await p.click('text=Начать игру'); await sleep(1500);
+const got = s => until(() => gem.log.some(x => x[0] === 'live<-' && x[1].includes(s)));
+const say = (v, ms) => p.evaluate(([a, b]) => window.__say(a, b), [v, ms]), noise = v => p.evaluate(a => window.__noise(a), v);
+gem.hearing = ['Мастер, тихий голос.']; await say(0.012, 1200); ok(await got('тихий голос'), 'тихий микрофон слышно');
+gem.hearing = ['Мастер, сквозь шум.']; await noise(0.03); await sleep(500); await say(0.25, 1200); const t = Date.now(); ok(await got('сквозь шум'), 'фраза при фоновом шуме закончилась за ' + (Date.now() - t) + ' мс'); await noise(0); await sleep(3000);
+// только черновик, итога нет
+const E = gem.sessions.filter(x => x.kind === 'ears' && x.ws.readyState === 1).at(-1); gem.hearing = []; const q = say(0.2, 1200); await sleep(700); E.send({ serverContent: { interimInputTranscription: { text: 'Мастер, только черновик' } } }); await q; ok(await got('только черновик'), 'черновик без итога не теряется');
+await get(p, 's => { s.spoke = false; s.deaf = true; s.emit(); }'); await sleep(200); ok(await p.$('text=не слышу'), 'подсказка про микрофон'); await p.screenshot({ path: 'out/k2.png' }); await say(0.2, 500); ok(await until(async () => !(await p.$('text=Я тебя пока не слышу'))), 'подсказка исчезает, когда слышно');
+console.log((await p.evaluate(async () => (await import('/js/trace.js')).traceText())).split('\n').filter(l => /слух|микрофон/.test(l)).join('\n')); console.log('ошибок', p.errors.length); e.stop();

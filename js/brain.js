@@ -47,12 +47,6 @@ export async function listModels({ base, key }) {
   const j = await (await call(base, '/models', key, { signal: AbortSignal.timeout(12000) })).json();
   return (j.data || j.models || []).map(m => m.id || m.name).filter(Boolean).sort();
 }
-/** Короткий вопрос той же модели: нужен, чтобы понять, обращена ли фраза к мастеру. */
-export async function askShort(brain, system, text) {
-  const r = await call(brain.base, '/chat/completions', brain.key, { method: 'POST', signal: AbortSignal.timeout(2500), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: brain.model, messages: [{ role: 'system', content: system }, { role: 'user', content: text }] }) });
-  return ((await r.json()).choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-}
-
 // ——— мысли ———
 const lower = s => (!s || typeof s !== 'object' ? s : Array.isArray(s) ? s.map(lower) : Object.fromEntries(Object.entries(s).map(([k, v]) => [k, k === 'type' && typeof v === 'string' ? v.toLowerCase() : lower(v)])));
 const CUT = /^([\s\S]{14,}?[.!?…]+[»")]*)\s+/;

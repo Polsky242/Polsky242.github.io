@@ -1,0 +1,24 @@
+import { spawn } from 'node:child_process'; import { env, player, sleep } from './env.mjs';
+const e = await env(), ok = (c, t) => console.log(c ? '  ок  ' : ' СБОЙ ', t);
+const until = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch {} await sleep(150); } return false; };
+const ip = process.argv[2];
+const turn = spawn('turnserver', ['-n', '--listening-port', '3479', '-L', ip, '-E', ip, '-a', '-u', 'bob:s3cr=et', '-r', 'x', '--no-tls', '--no-dtls', '--allow-loopback-peers', '--no-cli', '--pidfile', 'out/t.pid', '--log-file', 'out/turn.log'], { stdio: 'ignore' }); await sleep(1500);
+// Хозяина видно только через пересылку, как за жёстким VPN.
+const cut = p => p.addInitScript(() => { const P = RTCPeerConnection; window.RTCPeerConnection = class extends P { constructor(c) { super({ ...c, iceTransportPolicy: 'relay' }); } }; });
+const host = await player({ name: 'хозяин' }), g = await player({ name: 'гость', mobile: true, size: { width: 390, height: 844 } }), g2 = await player({ name: 'гость2' }); await cut(host); if (process.argv[3]) await cut(g2);
+await host.goto(e.url); await host.click('text=Создать комнату'); await host.click('.pick:has-text("Кто-то из нас")'); await host.fill('#my-name', 'Глеб'); await host.click('text=Открыть комнату'); await host.waitForSelector('text=За столом');
+const old = await host.inputValue('.copy input');
+await g.goto(old); await g.fill('#guest-name', 'Оля'); await g.click('text=Войти');
+ok(await until(() => host.$('text=Друг стучится в комнату'), 25000), 'хозяин видит, что друг не может войти'); ok(await host.isVisible('text=программу «Связь»'), 'форма раскрылась сама'); ok(await until(() => g.$('text=включить пересылку'), 25000), 'гость видит, что делать'); await host.screenshot({ path: 'out/r1.png', fullPage: true }); await g.screenshot({ path: 'out/r2.png' });
+await host.click('text=У меня есть свой сервер'); await host.fill('#relay', 'привет'); await host.click('text=Проверить и включить'); ok(await until(() => host.$('text=Не вижу в тексте')), 'мусор отвергнут');
+const block = c => `iceServers: [\n { urls: "stun:stun.relay.metered.ca:80" },\n { urls: "turn:${ip}:3479", username: "bob", credential: "${c}" },\n { urls: "turn:${ip}:3479?transport=tcp", username: "bob", credential: "${c}", },\n],`;
+await host.fill('#relay', block('nope')); await host.click('text=Проверить и включить'); ok(await until(() => host.$('text=Сервис не принял'), 20000), 'неверный пароль объяснён');
+await host.fill('#relay', block('s3cr=et')); await host.click('text=Проверить и включить'); ok(await until(() => host.$('text=Проверено: сообщение прошло'), 20000), 'верные настройки приняты'); await host.screenshot({ path: 'out/r3.png', fullPage: true });
+ok(await until(() => g.$('text=За столом'), 45000), 'гость со СТАРОЙ ссылкой вошёл сам');
+const link = await host.inputValue('.copy input'); ok(link.length > old.length, 'новая ссылка длиннее: ' + link.length);
+await g2.goto(link); await g2.fill('#guest-name', 'Дима'); await g2.click('text=Войти'); ok(await until(() => g2.$('text=За столом'), 20000), 'гость с новой ссылкой вошёл');
+const ice = p => p.evaluate(async () => { const { session: s } = await import('/js/session.js'); return [...s.link.calls.values()].map(c => c.ice); });
+ok(await until(async () => { for (const p of [host, g, g2]) { const l = await ice(p); if (l.length !== 2 || !l.every(x => /connected|completed/.test(x))) return false; } return true; }, 45000), 'голоса соединены у всех троих');
+const tr = await g2.evaluate(async () => (await import('/js/trace.js')).traceText()); ok(/путь relay/.test(tr) && !/s3cr/.test(tr), 'журнал показывает путь и не содержит пароля');
+await g2.reload(); await g2.fill('#guest-name', 'Дима'); await g2.click('text=Войти'); ok(await until(() => g2.$('text=За столом'), 20000), 'после перезагрузки вошёл снова');
+console.log('ошибок', host.errors.length + g.errors.length + g2.errors.length); turn.kill(); e.stop();

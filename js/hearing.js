@@ -9,10 +9,9 @@ export class Hearing {
   /**
    * on: { heard(pid, text, done, called), called(pid, text, chat), trouble(why, text) }
    * make(opts): создаёт распознавание для одного игрока. Без него речь распознают браузеры.
-   * judge(pid, text, chat): обращена ли к мастеру фраза без слова «Мастер».
    * echo(): последние слова мастера, чтобы не принять его голос из колонок за реплику игрока.
    */
-  constructor({ make, sound, vocab, echo, judge, on }) { Object.assign(this, { make, sound, vocab, echo, judge, on, people: new Map(), chat: [], mode: make ? 'cloud' : 'browser' }); }
+  constructor({ make, sound, vocab, echo, on }) { Object.assign(this, { make, sound, vocab, echo, on, people: new Map(), chat: [], mode: make ? 'cloud' : 'browser' }); }
 
   /** node: имя дорожки в Sound. */
   async add(pid, node) {
@@ -52,16 +51,14 @@ export class Hearing {
     this.wait(p, p.talking ? 3200 : Math.max(60, (/[.!?…]$/.test(p.text) ? 420 : 900) - (Date.now() - p.ended)));
   }
   wait(p, ms) { clearTimeout(p.timer); p.timer = setTimeout(() => (p.talking && Date.now() - p.fresh < 4500 ? this.wait(p, 1200) : this.commit(p)), ms); }
-  async commit(p) {
+  commit(p) {
     const text = p.text.trim(); p.text = '';
     if (!text || this.isEcho(text)) return;
-    const byName = calledMaster(text);
-    if (!byName && this.judge) this.on.step?.(p.pid, 'judge');
-    const called = byName || !!(await this.judge?.(p.pid, text, this.chat));
-    trace('слух', byName ? 'фраза распознана, позвали мастера' : called ? 'фраза распознана, она для мастера' : 'фраза распознана, она не для мастера');
+    const called = calledMaster(text);
+    trace('слух', called ? 'фраза распознана, позвали мастера' : 'фраза распознана, мастера не звали');
     this.on.step?.(p.pid, called ? 'called' : 'nocall');
     this.on.heard(p.pid, text, true, called);
-    if (called) this.on.called(p.pid, text, this.chat.splice(0), byName);
+    if (called) this.on.called(p.pid, text, this.chat.splice(0));
     else { this.chat.push({ pid: p.pid, text }); if (this.chat.length > 14) this.chat.shift(); }
   }
   isEcho(text) {

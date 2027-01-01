@@ -73,8 +73,10 @@ function Party() {
 function Fight() {
   const f = session.s.fight;
   if (!f) return null;
+  if (f.stage === 'open') return html`<div class="fight"><b>Первый удар. Потом бросим инициативу.</b></div>`;
   if (f.stage === 'init') return html`<div class="fight"><b>Бой начинается. Бросаем инициативу.</b></div>`;
-  return html`<div class="fight"><b>Раунд ${f.round}</b><ol>${f.order.map((o, i) => {
+  const now = f.order[f.turn], mine = now?.k === 'h' && now.id === session.me.pid, who = now?.k === 'h' ? session.s.heroes[now.id]?.name : f.enemies.find(x => x.id === now?.id)?.name;
+  return html`<div class="fight"><b>Раунд ${f.round}. ${mine ? (session.s.master.kind === 'ai' ? 'Твой ход: скажи «Мастер» и что делаешь' : 'Твой ход') : `Ходит ${who || '…'}`}</b><ol>${f.order.map((o, i) => {
     const e = o.k === 'e' && f.enemies.find(x => x.id === o.id), h = o.k === 'h' && session.s.heroes[o.id];
     if (!e && !h) return null;
     return html`<li key=${o.id} class=${cx(i === f.turn && 'now', e && 'foe', (e?.dead || h?.down) && 'out')} aria-current=${i === f.turn}><b>${e ? e.name : h.name}</b>${e && html`<span>${session.isGm ? `${e.hp}/${e.max}` : enemyMood(e)}</span>`}</li>`;
@@ -82,7 +84,7 @@ function Fight() {
 }
 
 // ——— слышит ли меня система ———
-const EAR = { voice: [1, 'Слышу голос, жду конца фразы.'], sent: [2, 'Фраза ушла на распознавание, жду текст.'], called: [4, 'Мастер получил твои слова.'], judge: [3, 'Текст распознан. Решаю, к мастеру ли это.'], queued: [4, 'Мастер услышал и ответит, когда договорит или упадут кубики.'], nocall: [3, 'Похоже, это не мастеру. Если мастеру, скажи «Мастер».'], notext: [2, 'Голос отправлен, но текст не вернулся. Повтори погромче.', 3], offline: [1, 'Нет связи с распознаванием речи. Подключаюсь снова.', 3] };
+const EAR = { voice: [1, 'Слышу голос, жду конца фразы.'], sent: [2, 'Фраза ушла на распознавание, жду текст.'], called: [4, 'Мастер получил твои слова.'], nocall: [3, 'Это услышали друзья. Чтобы ответил мастер, начни со слова «Мастер».'], notext: [2, 'Голос отправлен, но текст не вернулся. Повтори погромче.', 3], offline: [1, 'Нет связи с распознаванием речи. Подключаюсь снова.', 3] };
 /** Путь голоса от микрофона до мастера. Красный шаг показывает, где сломалось. */
 function Chain() {
   const bar = useRef(), snd = session.sound, s = session.s, g = s.gm?.state, [quiet, setQuiet] = useState(false);
@@ -190,7 +192,6 @@ function Menu({ close }) {
     ${(session.isHost || session.isGm) && Object.values(s.heroes).filter(h => h.silence && h.pid !== s.master.pid).map(h => html`<button class="btn wide" key=${h.pid} onClick=${() => session.act('unsilence', { pid: h.pid })}>Снять безмолвие: ${h.name}</button>`)}
     ${session.isHost && s.intro && html`<h3>Пролог</h3><button class="btn wide" onClick=${() => { session.skipIntro(); close(); }}>Пропустить и начать приключение</button>`}
     ${session.isHost && html`<h3>Кто ведёт игру</h3><div class="picks">${hasBrain() && html`<${Choice} on=${s.master.kind === 'ai'} title="ИИ-мастер" onClick=${() => { if (s.master.kind !== 'ai') { session.setMaster('ai'); session.startMaster(true); } }} />`}${Object.values(s.players).filter(p => p.online).map(p => html`<${Choice} key=${p.pid} on=${s.master.pid === p.pid} title=${p.name} onClick=${() => { session.stopMaster(); session.setMaster(p.pid); }} />`)}</div>
-      ${s.master.kind === 'ai' && html`<h3>Когда мастер отвечает</h3><div class="picks"><${Choice} big on=${s.master.wake !== 'word'} title="Сам понимает" note="на действия и вопросы" onClick=${() => session.setAi({ wake: 'smart' })} /><${Choice} big on=${s.master.wake === 'word'} title="Только по имени" note="на слово «Мастер»" onClick=${() => session.setAi({ wake: 'word' })} /></div>`}
       ${s.master.kind === 'ai' && html`<button class="btn wide" onClick=${() => { busy ? session.pause() : session.retryMaster(); close(); }}>${busy ? 'Поставить мастера на паузу' : 'Позвать мастера'}</button>`}`}
     ${session.sound.blocked && html`<button class="btn wide" onClick=${() => session.sound.unblock()}>Включить звук</button>`}
     <button class="btn wide" onClick=${() => session.leave()}>${session.isHost ? 'Сохранить и выйти' : 'Выйти из игры'}</button>

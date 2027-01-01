@@ -1,0 +1,16 @@
+import { env, player, sleep, gem } from './env.mjs';
+const e = await env(), ok = (c, t) => console.log(c ? '  ок  ' : ' СБОЙ ', t), h = await player({ name: 'хозяин' });
+const until = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await fn()) return true; } catch {} await sleep(150); } return false; };
+const get = f => h.evaluate(`(async () => { const { session: s } = await import('/js/session.js'); return (${f})(s); })()`);
+await h.goto(e.url); await h.click('text=Создать комнату'); await h.fill('#my-name', 'Глеб'); await h.fill('#gemini-key', 'x'); await h.click('text=Открыть комнату'); await h.waitForSelector('text=За столом');
+await get(`async s => { const R = await import('/js/rules.js'); s.game.setHero(s.me.pid, { ...R.blankChoice('fighter'), name: 'Торин' }); s.game.join({ pid: 'p2', name: 'Оля' }); s.game.setHero('p2', { ...R.blankChoice('wizard'), name: 'Эльза' }); s.s.players.p2.online = false; }`);
+let turn = null; gem.script = async (t, S) => { await S.speak('Слышу.', 200); S.done(); if (/бью мельника/.test(t)) turn = S.call('ask_attack', { hero: 'Торин', enemy: 'Мельник', foe_hp: 90, foe_armor: 5 }); };
+await h.click('text=Начать игру'); await sleep(2500);
+const said = () => gem.log.filter(x => x[0] === 'live<-').length; let n = said();
+gem.hearing = ['Я бью мельника.']; await h.talk(1100); await sleep(2500); ok(said() === n, 'без слова «Мастер» тишина');
+gem.hearing = ['Мастер, бью мельника.']; await h.talk(1100); ok(await until(() => get(`s => s.s.rolls.some(r => r.kind === 'attack')`)), 'кубик атаки появился сразу'); ok(await h.$('text=Первый удар'), 'надпись о первом ударе'); await h.screenshot({ path: 'out/w1.png' });
+ok(await until(async () => { await get(`s => { for (const r of s.s.rolls) { if (r.stage === 'wait') s.game.spin(r.id); if (r.stage === 'coin') s.game.finalize(r.id); } }`); return get(`s => s.s.fight?.stage === 'on'`); }, 30000), 'инициатива брошена, бой идёт');
+await get(`s => { const f = s.s.fight; for (let i = 0; i < 9 && f.order[f.turn].id !== s.me.pid; i++) s.game.nextTurn(); }`); ok(await until(() => h.$('text=Твой ход')), 'видно «Твой ход»'); await h.screenshot({ path: 'out/w2.png' });
+await get(`s => { s.game.nextTurn(); }`); gem.hearing = ['Мастер, бью ещё раз.']; await h.talk(1100); ok(await until(() => /не в свой ход.*«Сейчас не твой ход»/.test(gem.log.filter(x => x[0] === 'live<-').at(-1)[1])), 'мастеру сказано ответить «Сейчас не твой ход»');
+const r = await get(`s => s.game.attack({ hero: 'Торин', enemy: 'Мельник' })`); ok(/Сейчас не твой ход/.test(r.error), 'сайт удар не принял');
+console.log('ошибок', h.errors.length); e.stop();
