@@ -33,6 +33,27 @@ const declare = ([name, description, props, required, slow]) => ({ name, descrip
 
 const heroLine = h => `- ${h.name} (${h.she ? 'она' : 'он'}): ${h.raceName}, ${h.clsName}. ${STATS.map(x => `${x.name} ${h.stats[x.id] >= 0 ? '+' : ''}${h.stats[x.id]}`).join(', ')}. ${h.trait}: ${h.traitText} Оружие: ${h.weapons.map(w => w.name).join(', ')}. Умения: ${h.abilities.map(x => `«${x.name}» (${x.text})`).join(' ')}`;
 
+/** Проба до игры: то же соединение и те же настройки, что и за столом. Мастер здоровается выбранным голосом. */
+export function audition({ key, sound, voice, tone }) {
+  return new Promise(done => {
+    const out = sound.masterVoice; let heard = false;
+    out.stop(); out.fresh();
+    const end = r => { clearTimeout(timer); v.close(); done(r); };
+    const v = new Voice({
+      key, voice, tools: TOOLS.map(declare),
+      system: () => `Ты мастер настольной ролевой игры. Твой характер: ${(TONES.find(t => t.id === tone) || TONES[0]).text}.\nRESPOND IN RUSSIAN. YOU MUST RESPOND UNMISTAKABLY IN RUSSIAN.`,
+      on: {
+        status: (s, note) => { if (s === 'error' || s === 'limit') end({ ok: false, text: note }); },
+        audio: pcm => { heard = true; out.push(pcm); },
+        turnEnd: () => end(heard ? { ok: true } : { ok: false, text: 'Google ответил, но без голоса. Попробуй ещё раз.' }),
+        text() {}, tool() {},
+      },
+    });
+    const timer = setTimeout(() => end({ ok: false, text: 'Google не ответил за 20 секунд. Попробуй ещё раз.' }), 20000);
+    v.open(); v.say('Поздоровайся с отрядом одной короткой фразой в своём характере. Инструменты не вызывай.');
+  });
+}
+
 export class AiMaster {
   /** send(message): короткие сообщения всем игрокам. onStatus(name, note): состояние для экрана. */
   constructor({ game, story, key, sound, settings, send, onStatus }) {

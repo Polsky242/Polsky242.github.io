@@ -118,6 +118,17 @@ export class Voice {
   close() { this.closed = true; clearInterval(this.alive); clearTimeout(this.timer); this.wire.cut(); }
 }
 
+const earsSetup = words => ({ model: `models/${G.ears}`, generationConfig: { responseModalities: ['TEXT'] }, inputAudioTranscription: { languageCodes: ['ru-RU'], customVocabulary: words.slice(0, 100) } });
+/** Проба до игры: принимает ли распознавание речи этот ключ. */
+export function probeEars(key) {
+  return new Promise(done => {
+    const w = new Wire(key, 'слух'), end = r => { clearTimeout(timer); w.cut(); done(r); }, timer = setTimeout(() => end({ ok: false, text: 'Нет ответа.' }), 9000);
+    w.onReady = () => end({ ok: true });
+    w.onClose = (code, reason) => end({ ok: false, text: explain(reason, code).text });
+    w.connect(earsSetup(['Мастер']));
+  });
+}
+
 /**
  * Слух: один на каждого игрока. Сам находит начало и конец фразы, тишину в Google не отправляет.
  * on: { start(), partial(text), final(text), end(), fail(why, text) }
@@ -139,7 +150,7 @@ export class Ears {
   ensure() {
     if (this.closed || this.wire.ws) return;
     this.born = this.last = Date.now();
-    this.wire.connect({ model: `models/${G.ears}`, generationConfig: { responseModalities: ['TEXT'] }, inputAudioTranscription: { languageCodes: ['ru-RU'], customVocabulary: this.words().slice(0, 100) } });
+    this.wire.connect(earsSetup(this.words()));
   }
   send(data) { this.last = Date.now(); this.wire.put({ realtimeInput: { audio: { data, mimeType: 'audio/pcm;rate=16000' } } }); }
   feed(pcm, rms) {

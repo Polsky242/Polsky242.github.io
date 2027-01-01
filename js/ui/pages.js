@@ -3,7 +3,8 @@ import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon
 import { Builder } from './builder.js';
 import { ADVENTURES, adventureById } from '../adventures/index.js';
 import { VOICES, TONES } from '../config.js';
-import { checkKey } from '../gemini.js';
+import { checkKey, probeEars } from '../gemini.js';
+import { audition } from '../master.js';
 import { readStory, toStory } from '../story.js';
 import { scene } from '../scenes.js';
 import { SEATS } from '../game.js';
@@ -45,12 +46,14 @@ export function Setup({ go, pick }) {
   const prefs = disk.get('prefs', {});
   const [id, setId] = useState(pick || prefs.adventure || 'tomb'), [own, setOwn] = useState(() => disk.get('story'));
   const [kind, setKind] = useState(prefs.kind || 'ai'), [voice, setVoice] = useState(prefs.voice || 'Charon'), [tone, setToneId] = useState(prefs.tone || 'show');
-  const [name, setName] = useState(session.me.name), [key, setKey] = useState(() => disk.get('key', '')), [check, setCheck] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [name, setName] = useState(session.me.name), [key, setKey] = useState(() => disk.get('key', '')), [check, setCheck] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [demo, setDemo] = useState(null);
   const story = id === 'custom' ? own : adventureById[id];
   useTone(story?.cover || 'tavern');
 
   const load = async f => { setError(''); try { const s = await (typeof f === 'string' ? toStory(f, 'Своя история') : readStory(f)); setOwn(s); disk.set('story', s); setId('custom'); } catch (e) { setError(e.message || 'Не получилось прочитать файл.'); } };
+  useEffect(() => () => session.role || session.sound.voice?.stop(), []);
   const testKey = async () => { setCheck({ wait: true }); const r = await checkKey(key.trim()); setCheck(r); if (r.ok) disk.set('key', key.trim()); return r; };
+  const listen = async () => { setDemo({ wait: true }); await session.sound.init(); const [r, ears] = await Promise.all([audition({ key: key.trim(), sound: session.sound, voice, tone }), probeEars(key.trim())]); setDemo(r.ok && !ears.ok ? { ok: false, text: `Голос работает, а распознавание речи нет. ${ears.text} В игре речь будет распознавать сам браузер, для этого всем нужен Chrome или Edge.` } : r); if (r.ok) { setCheck({ ok: true }); disk.set('key', key.trim()); } };
   const create = async () => {
     setError('');
     if (!name.trim()) return setError('Напиши своё имя: друзья увидят его в комнате.');
@@ -77,12 +80,14 @@ export function Setup({ go, pick }) {
       <section><h2>Кто ведёт игру</h2>
         <div class="picks two"><${Choice} big on=${kind === 'ai'} title="ИИ-мастер" note="Gemini Live слушает, думает и говорит" onClick=${() => setKind('ai')} /><${Choice} big on=${kind === 'human'} title="Кто-то из нас" note="Экран мастера: сценарий, проверки, бой" onClick=${() => setKind('human')} /></div>
         ${kind === 'ai' ? html`<div class="key">
-          <label class="field"><span>Ключ Gemini</span><input id="gemini-key" type="password" autocomplete="off" spellcheck="false" value=${key} onInput=${e => { setKey(e.target.value); setCheck(null); }} /></label>
+          <label class="field"><span>Ключ Gemini</span><input id="gemini-key" type="password" autocomplete="off" spellcheck="false" value=${key} onInput=${e => { setKey(e.target.value); setCheck(null); setDemo(null); }} /></label>
           <div class="row"><button class="btn" disabled=${!key.trim() || check?.wait} onClick=${testKey}>${check?.wait ? 'Проверяю…' : 'Проверить ключ'}</button>${check && !check.wait && html`<span class=${check.ok ? 'good' : 'warn'}>${check.ok ? 'Ключ работает.' : check.text}</span>`}</div>
           <p class="hint">Бесплатный ключ создаётся в <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Он нужен только тебе, друзьям ключ не понадобится. Хранится в этом браузере и отправляется только в Google.</p>
           <p class="hint">Google пускает <a href="https://aistudio.google.com/docs/available-regions" target="_blank" rel="noopener">не из всех стран</a> и только с 18 лет. На бесплатном тарифе он может использовать записи игры для улучшения своих продуктов, предупреди друзей.</p>
           <h3>Характер</h3><div class="picks">${TONES.map(t => html`<${Choice} key=${t.id} big on=${tone === t.id} title=${t.name} note=${t.hint} onClick=${() => setToneId(t.id)} />`)}</div>
-          <h3>Голос</h3><div class="picks races">${VOICES.map(v => html`<${Choice} key=${v.id} on=${voice === v.id} title=${v.name} onClick=${() => setVoice(v.id)} />`)}</div></div>`
+          <h3>Голос</h3><div class="picks races">${VOICES.map(v => html`<${Choice} key=${v.id} on=${voice === v.id} title=${v.name} onClick=${() => { setVoice(v.id); setDemo(null); }} />`)}</div>
+          <div class="row"><button class="btn" disabled=${!key.trim() || demo?.wait} onClick=${listen}>${demo?.wait ? 'Зову мастера…' : 'Послушать голос'}</button>${demo && !demo.wait && html`<span class=${demo.ok ? 'good' : 'warn'} role="status">${demo.ok ? 'Мастер слышит и говорит, можно играть.' : demo.text}</span>`}</div>
+          ${!key.trim() && html`<p class="hint">Вставь ключ, и мастер поздоровается этим голосом.</p>`}</div>`
         : html`<p class="hint">Сначала мастером будешь ты. В комнате роль можно передать другу. Если позвать мастера-ИИ захочется позже, создай новую комнату с ключом.</p><p class="hint">Слова мастера появляются на экране текстом, если он играет с компьютера в Chrome или Edge. Речь в текст переводит сам браузер и отправляет её для этого своему разработчику.</p>`}
       </section>
       <section><h2>Ты</h2><label class="field"><span>Твоё имя</span><input id="my-name" value=${name} maxlength="24" autocomplete="nickname" placeholder="Как тебя зовут друзья" onInput=${e => setName(e.target.value)} /></label>

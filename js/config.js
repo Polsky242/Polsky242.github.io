@@ -6,9 +6,10 @@ export const CONFIG = {
   peer: { host: '0.peerjs.com', port: 443, path: '/', secure: true },
 
   // STUN помогает узнать внешний адрес, TURN пересылает голос, если напрямую соединиться не вышло.
+  // Пересылка тоже общая, от PeerJS, имя и пароль у неё публичные. Больше четырёх адресов замедляют соединение.
   ice: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+    { urls: ['stun:stun.l.google.com:19302'] },
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:eu-0.turn.peerjs.com:3478?transport=tcp', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
   ],
 
   gemini: {
