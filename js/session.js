@@ -160,6 +160,7 @@ class Session {
   setMaster(pid) {   // pid игрока или 'ai'
     if (!this.isHost) return;
     this.s.master = pid === 'ai' ? { ...this.s.master, kind: 'ai', pid: null } : { ...this.s.master, kind: 'human', pid };
+    if (pid !== 'ai' && this.s.phase === 'game' && !this.s.chapter) this.game.skipIntro();
     if (pid !== 'ai' && pid !== this.me.pid) this.link.send({ t: 'story', story: this.story }, pid);
     this.changed();
   }
@@ -178,7 +179,7 @@ class Session {
     const nameOf = pid => this.s.heroes[pid]?.name || this.s.players[pid]?.name || 'Игрок';
     this.intent = new Intent({ key, scene: () => {
       const s = this.s, f = s.fight, o = f?.stage === 'on' && f.order[f.turn], said = s.speech.filter(l => l.who === 'master').at(-1);
-      return { said: (this.ai?.line?.text || said?.text || '').slice(-400), heroes: this.game.party().map(h => h.name).join(', '), turn: o ? this.game.turnName(o) : '', alone: Object.values(s.players).filter(p => p.online).length < 2, asked: !!said && /\?\s*$/.test(said.text) && Date.now() - said.t < 25000 };
+      return { said: (this.ai?.line?.text || said?.text || '').slice(-400), heroes: this.game.party().map(h => h.name).join(', ') + (this.game.introHero() ? `. Сейчас сцена героя ${this.game.introHero().name}` : ''), turn: o ? this.game.turnName(o) : '', alone: Object.values(s.players).filter(p => p.online).length < 2, asked: !!said && /\?\s*$/.test(said.text) && Date.now() - said.t < 25000 };
     } });
     this.hearing = new Hearing({
       judge: async (pid, text, chat) => {
@@ -201,6 +202,7 @@ class Session {
     this.deafT = setTimeout(() => { if (this.ai && !this.spoke) { this.deaf = true; trace('микрофон', 'за минуту не услышал хозяина'); this.emit(); } }, 60000);
   }
   stopMaster() { this.ai?.close(); this.hearing?.close(); this.ai = this.hearing = null; this.caption = null; if (this.s) this.s.gm = null; }
+  skipIntro() { this.game.skipIntro(); this.ai?.say('[Игроки просят пропустить пролог. Отряд уже знаком и взялся за дело.]\nСкажи в двух фразах, кто их нанял и зачем, и опиши первое место приключения.'); }
   retryMaster() { if (this.ai && this.s.gm?.state !== 'error') this.ai.retry(); else this.startMaster(true); }
   pause() { this.stopMaster(); this.s.gm = { state: 'paused', note: '' }; this.changed(); }
 

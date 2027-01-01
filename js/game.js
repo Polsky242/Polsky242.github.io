@@ -4,6 +4,7 @@
 import {
   ABILITIES, MASTERY, POTION, STATS, armorOf, attackBonus, buildHero, clamp, cleanName, d, parseDice, rollDice, signed, sumFx,
 } from './rules.js';
+import { BONDS, beatText, beatsOf, prologueOf } from './prologue.js';
 
 export const SEATS = 4;
 const SPIN_MS = 1900;       // сколько катится кубик
@@ -91,6 +92,7 @@ export class Game {
     s.heroes[pid] = { ...h, pid };
     delete s.heroes[from]; delete s.players[from];
     for (const o of s.fight?.order || []) if (o.id === from) o.id = pid;
+    if (s.intro) s.intro.beats = s.intro.beats.map(b => (b === 'hero:' + from ? 'hero:' + pid : b));
     this.log('info', `${h.name} снова в игре, теперь за него играет ${s.players[pid].name}`);
     this.changed();
     return true;
@@ -123,9 +125,34 @@ export class Game {
   start() {
     this.s.phase = 'game';
     const first = this.story.chapters[0];
+    if (this.s.master.kind === 'ai' && !this.s.chapter && first && this.party().length) {
+      const p = prologueOf(this.story);
+      this.s.intro = { beats: beatsOf(this.party()), at: 0, turns: 0, bond: BONDS[d(BONDS.length) - 1] };
+      this.s.place = p.place; this.s.scene = p.scene;
+      this.log('scene', p.place); this.changed();
+      return;
+    }
     if (!this.s.chapter && first) this.openChapter(first.id, true);
     this.changed();
   }
+
+  // ——— пролог ———
+  /** Что мастеру делать сейчас. Ушедших героев пропускаем. */
+  introText() {
+    const it = this.s.intro;
+    return it ? beatText(it.beats[it.at], { story: this.story, heroes: this.party(), bond: it.bond, first: this.story.chapters[0].id }) : '';
+  }
+  introHero() { const b = this.s.intro?.beats[this.s.intro.at]; return b?.startsWith('hero:') ? this.s.heroes[b.slice(5)] : null; }
+  nextBeat() {
+    const it = this.s.intro;
+    if (!it) return { error: 'Пролог уже закончен. Веди приключение.' };
+    if (it.at === it.beats.length - 1) return { error: `Это последний шаг. Когда герои согласятся, вызови open_chapter с id ${this.story.chapters[0].id}.` };
+    do it.at++; while (it.beats[it.at].startsWith('hero:') && !this.party().some(h => 'hero:' + h.pid === it.beats[it.at]));
+    it.turns = 0; this.changed();
+    return { следующий_шаг: this.introText() };
+  }
+  /** Сразу к приключению. */
+  skipIntro() { this.s.intro = null; if (!this.s.chapter) this.openChapter(this.story.chapters[0].id); this.changed(); }
 
   // ——— броски ———
 
@@ -571,6 +598,9 @@ export class Game {
   openChapter(q, quiet) {
     const c = this.chapterBy(q);
     if (!c) return { error: `Места «${q}» нет. Есть: ${this.story.chapters.map(x => x.id).join(', ')}.` };
+    const it = this.s.intro;
+    if (it && it.at < it.beats.length - 1) return { error: 'Ещё рано: пролог не закончен. Доиграй текущий шаг и вызови next_beat.' };
+    this.s.intro = null;
     this.s.chapter = c.id;
     this.s.place = c.title;
     if (c.scene) this.s.scene = c.scene;
@@ -626,7 +656,8 @@ export class Game {
       const now = f.stage === 'on' ? this.turnName(f.order[f.turn]) : null;
       fight = `бой, раунд ${f.round}${now ? `, ходит ${now}` : ''}; враги: ${f.enemies.filter(e => !e.dead).map(e => `${e.name} ${e.hp}/${e.max}`).join('; ')}`;
     }
-    return `Место: ${s.place}. Герои: ${heroes}. ${fight[0].toUpperCase() + fight.slice(1)}.`;
+    const star = this.introHero();
+    return `${s.intro ? `Идёт пролог${star ? `, сцена героя ${star.name}` : ''}. ` : ''}Место: ${s.place}. Герои: ${heroes}. ${fight[0].toUpperCase() + fight.slice(1)}.`;
   }
 }
 

@@ -17,6 +17,7 @@ function App() {
   useEffect(() => { const f = async () => { if (!session.role) setAt(await start()); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => { scrollTo(0, 0); }, [at.page, session.s?.phase]);
   const go = (page, pick) => { if (page === 'home' && roomFromHash()) history.replaceState(null, '', location.pathname); setAt({ page, pick }); };
+  useEffect(() => { if (session.role) setAt({ page: 'home' }); }, [!!session.role]);   // после выхода из игры открываем главную
   const s = session.s;
   const view = session.role
     ? !s ? html`<${Waiting} />` : s.phase === 'lobby' ? html`<${Lobby} />` : s.phase === 'end' ? html`<${End} />` : html`<${Table} />`
