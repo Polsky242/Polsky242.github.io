@@ -58,7 +58,7 @@ export function audition({ key, sound, voice, tone }) {
 export class AiMaster {
   /** send(message): короткие сообщения всем игрокам. onStatus(name, note): состояние для экрана. */
   constructor({ game, story, key, sound, settings, send, onStatus }) {
-    Object.assign(this, { game, story, send, onStatus, settings, line: null, turns: 0, recap: false, news: [], state: 'connecting', note: '' });
+    Object.assign(this, { game, story, send, onStatus, settings, line: null, turns: 0, recap: false, news: [], held: [], state: 'connecting', note: '' });
     this.sound = sound.masterVoice;
     this.sound.onEnd = () => this.settle();
     this.voice = new Voice({
@@ -84,14 +84,23 @@ export class AiMaster {
     const last = this.game.s.speech.filter(l => l.who === 'master').slice(-3).map(l => l.text).join(' ');
     this.say(resume
       ? `[Партия продолжается после перерыва. Последнее, что ты говорил: ${last || 'ничего'}]\nПоздоровайся одной фразой, в двух фразах напомни, где остановились, и спроси, что делают герои.`
-      : '[Игра начинается.]\nПоприветствуй отряд одной фразой, расскажи завязку, опиши первое место и спроси, что делают герои. Не перечисляй правила. Скажи мимоходом, что к тебе обращаются словом «Мастер».');
+      : '[Игра начинается.]\nПоприветствуй отряд одной фразой, расскажи завязку, опиши первое место и спроси, что делают герои. Не перечисляй правила. Скажи мимоходом, что к тебе можно обращаться просто так, а перебить тебя можно словом «Мастер».');
   }
   /** Игрок позвал мастера. chat: о чём говорили между собой до этого. */
   called(pid, text, chat) {
+    if (this.held.length) chat = [...this.held.splice(0).flatMap(x => [...x.chat, { pid: x.pid, text: x.text }]), ...chat];
     const name = p => this.game.s.heroes[p]?.name || this.game.s.players[p]?.name || 'Игрок';
     const talk = chat.length ? `\n[Пока ты слушал, игроки говорили между собой]\n${chat.map(c => `${name(c.pid)}: ${c.text}`).join('\n')}` : '';
     this.hush();
     this.say(`${talk}\n[К тебе обращается ${name(pid)}]\n${text}`.trim());
+  }
+  /** Действие или вопрос без слова «Мастер»: не перебиваем, ждём, пока мастер договорит и упадут кубики. */
+  overheard(pid, text, chat) { this.held.push({ pid, text, chat, at: Date.now() }); return this.state !== 'listening'; }
+  release() {
+    const h = this.held;
+    if (!h.length || this.state !== 'listening' || Date.now() - h.at(-1).at < 350) return;
+    const all = h.splice(0), last = all.pop();
+    this.called(last.pid, last.text, all.flatMap(x => [...x.chat, { pid: x.pid, text: x.text }]).concat(last.chat));
   }
   say(text) {
     const s = this.game.s, long = ++this.turns % 7 === 0 && this.turns > 1;
@@ -111,6 +120,7 @@ export class AiMaster {
   // ——— текст речи ———
   ensureLine() { if (this.line && !this.line.over) return; if (this.line) this.endLine(); if (!this.sound.playing) this.sound.fresh(); this.line = { id: Date.now(), text: '', over: false, shown: 0 }; }
   tick() {
+    this.release();
     const l = this.line;
     if (!l || !l.text) return this.finale ? this.settle() : this.refresh();
     const n = this.sound.playing ? Math.ceil(l.text.length * this.sound.progress) : l.over ? l.text.length : l.shown;
@@ -197,7 +207,8 @@ RESPOND IN RUSSIAN. YOU MUST RESPOND UNMISTAKABLY IN RUSSIAN.
 
 ЧТО ТЫ ПОЛУЧАЕШЬ
 - В квадратных скобках приходят служебные сведения. Сводка всегда верна, верь ей, а не памяти.
-- Игроки зовут тебя словом «Мастер». Их разговоры между собой приходят отдельно: учитывай их, но не отвечай на каждую фразу.
+- Тебе приходят фразы, где игрок зовёт тебя, заявляет действие героя или спрашивает об игре. Сразу веди сцену дальше, не переспрашивай, к тебе ли это. Разговоры игроков между собой приходят отдельно: учитывай их, но не отвечай на каждую фразу.
+- Если фраза явно попала к тебе по ошибке, скажи два-три слова и отдай слово игрокам. Действий по ней не выполняй.
 - Речь распознана автоматически, в ней бывают ошибки. Догадывайся по смыслу, а если неясно, переспроси коротко.
 
 ПРАВИЛА

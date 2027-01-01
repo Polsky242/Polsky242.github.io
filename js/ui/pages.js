@@ -20,7 +20,7 @@ export function Home({ go, room }) {
   return html`<main class="home">
     <section class="poster"><${Scene} id="mountains" />
       <div class="poster-text"><h1>ДнД <span class="nb">с ИИ-мастером</span></h1>${back ? html`<p>Партия «${back.title}» сохранена. Вернись за стол, и друзья переподключатся сами.</p><div class="row"><button class="btn main large" disabled=${!!busy} onClick=${() => open(back)}>${busy === back.room ? 'Открываю…' : 'Вернуться за стол'}</button><button class="btn large" onClick=${() => go('setup')}>Создать новую комнату</button></div>`
-        : html`<p>Позови друзей по ссылке и играй голосом. Скажи «Мастер», и он ответит вслух.</p><button class="btn main large" onClick=${() => go('setup')}>Создать комнату</button>`}</div>
+        : html`<p>Позови друзей по ссылке и играй голосом. Говори, что делает герой, и мастер ответит вслух.</p><button class="btn main large" onClick=${() => go('setup')}>Создать комнату</button>`}</div>
     </section>
     ${games.length > 0 && html`<section class="band"><h2>Продолжить партию</h2><ul class="saves">${games.map(g => html`<li key=${g.room} style=${`--img:url("${scene(g.cover).url}")`}>
       <button class="save" disabled=${!!busy} onClick=${() => open(g)}><b>${g.title}</b><span>${[g.phase === 'end' ? 'Пройдено' : g.phase === 'lobby' ? 'Отряд собирается' : g.place, g.heroes.join(', ')].filter(Boolean).join('. ')}</span><span class="dim">${busy === g.room ? 'Открываю…' : ago(g.t)}</span></button>
@@ -30,7 +30,7 @@ export function Home({ go, room }) {
       <p class="hint">Можно загрузить и свою историю: текст, docx или pdf.</p>
     </section>
     <section class="band how"><h2>Как проходит игра</h2>
-      <dl><div><dt>Собираетесь</dt><dd>Отправляешь друзьям ссылку. Регистрация не нужна, хватит браузера и микрофона.</dd></div><div><dt>Создаёте героев</dt><dd>Раса, класс, характеристики, умения и снаряжение.</dd></div><div><dt>Разговариваете</dt><dd>Друг друга слышите всё время. Мастер отвечает, когда слышит слово «Мастер».</dd></div><div><dt>Бросаете кубики</dt><dd>Мастер просит проверку, ты жмёшь на кубик, и он катится у всех.</dd></div></dl>
+      <dl><div><dt>Собираетесь</dt><dd>Отправляешь друзьям ссылку. Регистрация не нужна, хватит браузера и микрофона.</dd></div><div><dt>Создаёте героев</dt><dd>Раса, класс, характеристики, умения и снаряжение.</dd></div><div><dt>Разговариваете</dt><dd>Друг друга слышите всё время. Мастер отвечает на действия и вопросы об игре, а слово «Мастер» его перебивает.</dd></div><div><dt>Бросаете кубики</dt><dd>Мастер просит проверку, ты жмёшь на кубик, и он катится у всех.</dd></div></dl>
     </section>
     <${Credits} />
   </main>`;
@@ -141,7 +141,7 @@ export function Lobby() {
         ${Array.from({ length: Math.max(0, SEATS - list.length) }, (_, i) => html`<li key=${'e' + i} class="empty"><div><span>Свободное место</span></div></li>`)}</ul></section>
       <section><h2>Мастер</h2>${session.isHost
         ? html`<div class="picks">${(ai || disk.get('key')) && html`<${Choice} on=${ai} title="ИИ-мастер" onClick=${() => session.setMaster('ai')} />`}${list.map(p => html`<${Choice} key=${p.pid} on=${p.pid === gm} title=${p.name} onClick=${() => session.setMaster(p.pid)} />`)}</div>`
-        : html`<p>${ai ? 'Игру ведёт ИИ. Он ответит, когда услышит слово «Мастер».' : `Игру ведёт ${s.players[gm]?.name || 'кто-то из вас'}.`}</p>`}</section>
+        : html`<p>${ai ? 'Игру ведёт ИИ. Он отвечает на действия и вопросы. Перебить его можно словом «Мастер».' : `Игру ведёт ${s.players[gm]?.name || 'кто-то из вас'}.`}</p>`}</section>
       <div class="lobby-go">
         ${me !== gm && html`<button class=${cx('btn large', !hero && 'main')} onClick=${() => setBuild(true)}>${hero ? 'Изменить героя' : 'Создать героя'}</button>`}
         ${session.isHost ? html`<button class="btn main large" disabled=${!ready} onClick=${() => session.start()}>Начать игру</button>` : hero || me === gm ? html`<p class="hint">Всё готово. Игру начинает хозяин комнаты.</p>` : ''}

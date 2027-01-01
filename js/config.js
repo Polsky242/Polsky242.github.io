@@ -17,6 +17,7 @@ export const CONFIG = {
     rest: 'https://generativelanguage.googleapis.com/v1beta',
     live: 'gemini-4-live',                // голос и мысли мастера, есть бесплатный тариф
     ears: 'gemini-transcribe-live-1',     // распознавание речи игроков, есть бесплатный тариф
+    judge: 'gemini-3.5-flash-lite',       // решает, обращена ли фраза к мастеру, есть бесплатный тариф
   },
 };
 

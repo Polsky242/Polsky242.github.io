@@ -4,6 +4,7 @@ import { Link, newRoomCode } from './net.js';
 import { Sound } from './audio.js';
 import { Hearing, BrowserEars } from './hearing.js';
 import { AiMaster } from './master.js';
+import { Intent } from './intent.js';
 import { adventureById } from './adventures/index.js';
 import { buildHero, cleanName } from './rules.js';
 import { trace } from './trace.js';
@@ -147,7 +148,7 @@ class Session {
   show(m) {
     if (m.t === 'sub') this.caption = m.done ? null : { id: m.id, text: m.text };
     else if (m.t === 'heard') { this.heard = { ...m, at: Date.now() }; clearTimeout(this.heardT); this.heardT = setTimeout(() => { this.heard = null; this.emit(); }, m.done ? 3800 : 6000); }
-    else if (m.t === 'ear') { this.ear = m.step; clearTimeout(this.earT); if (['called', 'nocall'].includes(m.step)) this.earT = setTimeout(() => { this.ear = null; this.emit(); }, 7000); }
+    else if (m.t === 'ear') { this.ear = m.step; clearTimeout(this.earT); if (['called', 'nocall', 'queued'].includes(m.step)) this.earT = setTimeout(() => { this.ear = null; this.emit(); }, 7000); }
     else if (m.t === 'note') this.tell(m.text, 'bad');
     this.emit();
   }
@@ -174,12 +175,21 @@ class Session {
       game: this.game, story: this.story, key, sound: this.sound, settings: this.s.master, send: m => this.broadcast(m),
       onStatus: (state, note) => { this.s.gm = { state, note }; this.changed(); },
     });
+    const nameOf = pid => this.s.heroes[pid]?.name || this.s.players[pid]?.name || 'Игрок';
+    this.intent = new Intent({ key, scene: () => {
+      const s = this.s, f = s.fight, o = f?.stage === 'on' && f.order[f.turn], said = s.speech.filter(l => l.who === 'master').at(-1);
+      return { said: (this.ai?.line?.text || said?.text || '').slice(-400), heroes: this.game.party().map(h => h.name).join(', '), turn: o ? this.game.turnName(o) : '', alone: Object.values(s.players).filter(p => p.online).length < 2, asked: !!said && /\?\s*$/.test(said.text) && Date.now() - said.t < 25000 };
+    } });
     this.hearing = new Hearing({
+      judge: async (pid, text, chat) => {
+        if (this.s.master.wake === 'word') return false;
+        return this.intent.toMaster(text, chat.map(c => ({ name: nameOf(c.pid), text: c.text })), nameOf(pid));
+      },
       key, sound: this.sound, vocab: () => ['Мастер', ...this.game.party().map(h => h.name), ...(this.story.vocab || []), ...this.game.party().flatMap(h => h.abilities.map(a => a.name))], echo: () => this.ai?.lastWords || '',
       on: {
         step: (pid, step) => { if (pid === this.me.pid) { if (step === 'voice') this.spoke = true; this.show({ t: 'ear', step }); } else this.link?.send({ t: 'ear', step }, pid); },
         heard: (pid, text, done, called) => this.broadcast({ t: 'heard', pid, text: text.slice(-220), done, called }),
-        called: (pid, text, chat) => { this.game.say(pid, text); this.ai?.called(pid, text, chat); },
+        called: (pid, text, chat, byName) => { this.game.say(pid, text); if (byName) this.ai?.called(pid, text, chat); else if (this.ai?.overheard(pid, text, chat)) this.hearing?.on.step(pid, 'queued'); },
         trouble: (why, text) => { trace('слух', `переход на распознавание браузером: ${why} ${text}`); this.s.ears = 'browser'; this.changed(); this.localEars(); this.tell(`Распознавание речи через Google не заработало (${text}) Дальше речь распознаёт браузер каждого игрока: нужен Chrome или Edge.`, 'bad'); },
       },
     });

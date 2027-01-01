@@ -9,9 +9,10 @@ const words = s => String(s).toLowerCase().replace(/ё/g, 'е').match(/[а-яa-z
 export class Hearing {
   /**
    * on: { heard(pid, text, done, called), called(pid, text, chat), trouble(why, text) }
+   * judge(pid, text, chat): обращена ли к мастеру фраза без слова «Мастер».
    * echo(): последние слова мастера, чтобы не принять его голос из колонок за реплику игрока.
    */
-  constructor({ key, sound, vocab, echo, on }) { Object.assign(this, { key, sound, vocab, echo, on, people: new Map(), chat: [], mode: 'gemini' }); }
+  constructor({ key, sound, vocab, echo, judge, on }) { Object.assign(this, { key, sound, vocab, echo, judge, on, people: new Map(), chat: [], mode: 'gemini' }); }
 
   /** node: имя дорожки в Sound. */
   async add(pid, node) {
@@ -51,14 +52,16 @@ export class Hearing {
     this.wait(p, p.talking ? 3200 : Math.max(60, (/[.!?…]$/.test(p.text) ? 420 : 900) - (Date.now() - p.ended)));
   }
   wait(p, ms) { clearTimeout(p.timer); p.timer = setTimeout(() => (p.talking && Date.now() - p.fresh < 4500 ? this.wait(p, 1200) : this.commit(p)), ms); }
-  commit(p) {
+  async commit(p) {
     const text = p.text.trim(); p.text = '';
     if (!text || this.isEcho(text)) return;
-    const called = calledMaster(text);
-    trace('слух', called ? 'фраза распознана, позвали мастера' : 'фраза распознана, слова «Мастер» нет');
+    const byName = calledMaster(text);
+    if (!byName && this.judge) this.on.step?.(p.pid, 'judge');
+    const called = byName || !!(await this.judge?.(p.pid, text, this.chat));
+    trace('слух', byName ? 'фраза распознана, позвали мастера' : called ? 'фраза распознана, она для мастера' : 'фраза распознана, она не для мастера');
     this.on.step?.(p.pid, called ? 'called' : 'nocall');
     this.on.heard(p.pid, text, true, called);
-    if (called) this.on.called(p.pid, text, this.chat.splice(0));
+    if (called) this.on.called(p.pid, text, this.chat.splice(0), byName);
     else { this.chat.push({ pid: p.pid, text }); if (this.chat.length > 14) this.chat.shift(); }
   }
   isEcho(text) {
