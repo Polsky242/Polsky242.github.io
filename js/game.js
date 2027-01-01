@@ -13,6 +13,8 @@ const COIN_MS = 20000;      // сколько ждём решения про м�
 const PHYSICAL = ['рубящий', 'колющий', 'дробящий'];
 
 const uid = p => p + Math.random().toString(36).slice(2, 9);
+/** Мастер зовёт в бой того, кто уже мёртв. */
+class Dead { constructor(d) { this.answer = { error: `${d.name} мёртв: погиб в месте «${d.place}»${d.why ? `, ${d.why}` : ''}. Мёртвые не встают. Если это кто-то другой, назови его иначе.` }; } }
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim();
 
 export function newState({ room, adventure, master }) {
@@ -303,7 +305,8 @@ export class Game {
     const first = !this.s.fight && this.s.master.kind === 'ai';
     if (first) {
       if (!norm(enemy)) return { error: 'Назови, кого бьёт герой.' };
-      const list = this.foesFrom([{ name: enemy, hp: foe_hp, armor: foe_armor }, ...(Array.isArray(others) ? others : [])]);
+      let list;
+      try { list = this.foesFrom([{ name: enemy, hp: foe_hp, armor: foe_armor }, ...(Array.isArray(others) ? others : [])]); } catch (x) { if (x instanceof Dead) return x.answer; throw x; }
       this.s.fight = { stage: 'open', round: 1, turn: 0, order: [], enemies: list };
       this.log('fight', `${h.name} нападает: ${list[0].name}`, { pid: h.pid }); this.changed();
     }
@@ -349,7 +352,7 @@ export class Game {
     if (type && norm(e.resist).includes(norm(type))) { took = Math.floor(took / 2); note = `${type} урон берёт его вполсилы`; }
     else if (type && norm(e.weak).includes(norm(type))) { took *= 2; note = `${type} урон для него вдвойне опасен`; }
     e.hp = Math.max(0, e.hp - took);
-    if (!e.hp && !e.dead) { e.dead = true; this.log('kill', `${e.name} повержен`); }
+    if (!e.hp && !e.dead) { e.dead = true; this.buried(e.name); this.log('kill', `${e.name} повержен`); }
     this.changed();
     return { took, note };
   }
@@ -383,7 +386,9 @@ export class Game {
     for (const raw of (Array.isArray(enemies) ? enemies : []).slice(0, 8)) {
       const known = this.bestiary(raw.name), n = clamp(Math.round(Number(raw.count) || 1), 1, 8);
       const base = { ...known, ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
-      const title = String(base.name || 'Враг').slice(0, 30), hp = clamp(Math.round(Number(base.hp) || 10), 1, 120);
+      const title = String(base.name || 'Враг').slice(0, 30), gone = this.isDead(title);
+      if (gone) throw new Dead(gone);
+      const hp = clamp(Math.round(Number(base.hp) || 10), 1, 120);
       for (let i = 1; i <= n && list.length < 10; i++) {
         list.push({
           id: uid('e'), name: n > 1 ? `${title} ${i}` : title, hp, max: hp, ac: clamp(Math.round(Number(base.armor) || 12), 5, 20),
@@ -396,7 +401,8 @@ export class Game {
   }
   async startFight({ enemies }) {
     if (this.s.fight) return { error: 'Бой уже идёт.' };
-    const list = this.foesFrom(enemies);
+    let list;
+    try { list = this.foesFrom(enemies); } catch (e) { if (e instanceof Dead) return e.answer; throw e; }
     if (!list.length) return { error: 'Назови хотя бы одного врага.' };
     this.s.fight = { stage: 'init', round: 1, turn: 0, order: [], enemies: list };
     this.log('fight', `Бой: ${list.map(e => e.name).join(', ')}`);
@@ -664,6 +670,36 @@ export class Game {
     this.log('scene', this.s.place); this.changed();
     return { место: this.s.place, дальше: 'Сюжет их больше не держит. Опиши место и последствия их выбора, потом отдай слово игрокам.' };
   }
+  /** Кто из мира погиб. named: смерть отметил сам мастер, такое имя больше не появится живым. */
+  buried(name, why = '', named = false) {
+    const title = String(name || '').trim().slice(0, 40);
+    if (!title) return;
+    (this.s.dead ||= []).push({ name: title, place: this.s.place, why: String(why || '').slice(0, 60), named });
+    if (this.s.dead.length > 30) this.s.dead.shift();
+  }
+  /** Убитый с таким именем, если мастер отметил его смерть. Обычных «Скелет 2» и «стражник» это не касается. */
+  isDead(name) { const q = norm(name); return q ? (this.s.dead || []).find(d => d.named && norm(d.name) === q) || null : null; }
+  /** Персонаж мира погиб не от атаки на сайте: яд, пропасть, казнь. */
+  killNpc({ name, cause }) {
+    const title = String(name || '').trim();
+    if (!title) return { error: 'Назови, кто погиб.' };
+    const e = this.enemy(title), why = String(cause || '').slice(0, 60);
+    if (e && !e.dead) { e.hp = 0; e.dead = true; this.log('kill', `${e.name} погибает${why ? `: ${why}` : ''}`); }
+    else if (!e) this.log('kill', `${title} погибает${why ? `: ${why}` : ''}`);
+    const who = e?.name || title, old = [...(this.s.dead || [])].reverse().find(d => d.name === who && !d.named);
+    if (old) Object.assign(old, { named: true, why: why || old.why }); else if (!this.isDead(who)) this.buried(who, why, true);
+    this.changed();
+    return { погиб: who, заметка: 'Он мёртв до конца игры и в сводке останется среди погибших.', ...(e ? this.checkVictory() : {}) };
+  }
+  /** Мёртвые одной строкой: одинаковые враги из одного места схлопываются в «Скелет ×3». */
+  deadText() {
+    const seen = new Map();
+    for (const d of this.s.dead || []) {
+      const base = d.named ? d.name : d.name.replace(/ \d+$/, ''), k = `${norm(base)}|${d.place}`;
+      const x = seen.get(k) || { base, place: d.place, n: 0 }; x.n++; seen.set(k, x);
+    }
+    return [...seen.values()].map(x => `${x.base}${x.n > 1 ? ` ×${x.n}` : ''} (${x.place})`).join('; ');
+  }
   /** Гибель насовсем. Место освобождается, игрок создаёт нового героя. */
   killHero({ hero, cause }) {
     const h = this.party().find(x => norm(x.name) === norm(hero)) || this.hero(hero);
@@ -738,7 +774,8 @@ export class Game {
       fight = `бой, раунд ${f.round}${now ? `, ходит ${now}` : ''}; враги: ${f.enemies.filter(e => !e.dead).map(e => `${e.name} ${e.hp}/${e.max}`).join('; ')}`;
     }
     const star = this.introHero();
-    return `${s.intro ? `Идёт пролог${star ? `, сцена героя ${star.name}` : ''}. ` : ''}Место: ${s.place}. Герои: ${heroes}. ${fight[0].toUpperCase() + fight.slice(1)}.`;
+    const dead = this.deadText(), fallen = (s.fallen || []).map(x => x.name).join(', ');
+    return `${s.intro ? `Идёт пролог${star ? `, сцена героя ${star.name}` : ''}. ` : ''}Место: ${s.place}. Герои: ${heroes}. ${fight[0].toUpperCase() + fight.slice(1)}.${dead ? ` Мертвы навсегда: ${dead}.` : ''}${fallen ? ` Погибшие герои: ${fallen}.` : ''}`;
   }
 }
 

@@ -40,6 +40,13 @@ r = await p; clearInterval(t2); if (used) assert.equal(g.s.heroes.p1.coins, 0);
 // игрок вышел: бросок не зависает
 g.setOnline('p2', false); r = await g.check({ hero: 'Эльза', stat: 'wis', difficulty: 10 }); assert(r.итог);
 g.rest(); assert(g.party().every(h => h.abilities.every(a => a.left === a.uses)));
+// мёртвые остаются мёртвыми: скелеты из боя и убитый рассказом заказчик видны в сводке, заказчика нельзя позвать в бой
+assert(/Мертвы навсегда: Скелет ×3 \(Зал\)/.test(g.brief()), g.brief());
+r = g.killNpc({ name: 'Освальд', cause: 'отравлен' }); assert.equal(r.погиб, 'Освальд'); assert(/Освальд \(/.test(g.brief()), g.brief());
+r = await g.startFight({ enemies: [{ name: 'освальд' }] }); assert(/мёртв/.test(r.error), JSON.stringify(r)); assert.equal(g.s.fight, null);
+r = await g.attack({ hero: 'Торин', enemy: 'Освальд' }); assert(/мёртв/.test(r.error), JSON.stringify(r)); assert.equal(g.s.fight, null);
+const t3 = setInterval(() => { for (const x of g.s.rolls) { if (x.stage === 'wait') g.spin(x.id); if (x.stage === 'coin') g.finalize(x.id); } }, 1);
+r = await g.startFight({ enemies: [{ name: 'Скелет' }] }); clearInterval(t3); assert(!r.error, JSON.stringify(r)); g.endFight({});
 g.finish({ result: 'победа', summary: 'ок' }); assert.equal(g.s.phase, 'end'); assert(g.s.result.win);
 console.log(g.brief()); console.log(g.s.log.slice(-14).map(l => l.kind + ' | ' + l.text).join('\n')); console.log('OK', JSON.stringify(g.s).length, 'bytes');
 process.exit(0);
