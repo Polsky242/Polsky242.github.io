@@ -1,5 +1,5 @@
 // Всё до начала игры: главная, создание комнаты, вход по ссылке, сбор отряда и финал.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, TraceBox, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { ADVENTURES, adventureById } from '../adventures/index.js';
 import { VOICES, TONES } from '../config.js';
@@ -147,6 +147,7 @@ export function Lobby() {
         ${session.isHost ? html`<button class="btn main large" disabled=${!ready} onClick=${() => session.start()}>Начать игру</button>` : hero || me === gm ? html`<p class="hint">Всё готово. Игру начинает хозяин комнаты.</p>` : ''}
         ${session.isHost && !ready && html`<p class="hint">${others.length ? `Ещё создают героев: ${others.join(', ')}.` : me !== gm && !hero ? 'Сначала создай героя.' : 'Нужен хотя бы один герой. Отправь друзьям ссылку.'}</p>`}
       </div>
+      <${MicPick} />
       <${TraceBox} />
     </div></main>`;
 }

@@ -1,5 +1,5 @@
 // Игровой стол: сцена, герои, рассказ мастера, кубики и лист героя.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, TraceBox, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { GmPanel } from './gm.js';
 import { MicNote, netText } from './pages.js';
@@ -26,8 +26,9 @@ export function Table() {
       </div>
       <${Party} />
       ${netText(session.net) && html`<p class="alert" role="status">${netText(session.net)}</p>`}
-      <${MicNote} /><${Trouble} />
+      <${MicNote} /><${Trouble} /><${Deaf} />
       <${Story} />
+      ${s.master.kind === 'ai' && html`<${Chain} />`}
     </section>
     <aside class="side">
       <nav class="tabs"><button aria-pressed=${tab === 'main'} onClick=${() => setTab('main')}>${gm ? 'Ведение' : 'Герой'}</button><button aria-pressed=${tab === 'log'} onClick=${() => setTab('log')}>Журнал</button></nav>
@@ -37,6 +38,11 @@ export function Table() {
   </main>`;
 }
 
+/** За минуту игры не услышали хозяина: скорее всего, выбран не тот микрофон. */
+function Deaf() {
+  if (!session.deaf || session.spoke || session.sound.muted || !session.sound.micOk) return null;
+  return html`<div class="alert"><p>Я тебя пока не слышу. Возможно, выбран не тот микрофон.</p><div class="alert-mic"><${MicPick} /></div></div>`;
+}
 function Trouble() {
   const g = session.s.gm;
   if (!session.isHost || !g || !['error', 'paused'].includes(g.state)) return null;
@@ -65,6 +71,20 @@ function Fight() {
     if (!e && !h) return null;
     return html`<li key=${o.id} class=${cx(i === f.turn && 'now', e && 'foe', (e?.dead || h?.down) && 'out')} aria-current=${i === f.turn}><b>${e ? e.name : h.name}</b>${e && html`<span>${session.isGm ? `${e.hp}/${e.max}` : enemyMood(e)}</span>`}</li>`;
   })}</ol></div>`;
+}
+
+// ——— слышит ли меня система ———
+const EAR = { voice: [1, 'Слышу голос, жду конца фразы.'], sent: [2, 'Фраза ушла в Google, жду текст.'], called: [4, 'Мастер получил твои слова.'], nocall: [3, 'Текст распознан, но слова «Мастер» в нём нет. Мастер промолчит.'], notext: [2, 'Голос отправлен, но Google не вернул текст. Повтори погромче.', 3], offline: [1, 'Нет связи с распознаванием Google. Подключаюсь снова.', 3] };
+/** Путь голоса от микрофона до мастера. Красный шаг показывает, где сломалось. */
+function Chain() {
+  const bar = useRef(), snd = session.sound, s = session.s, g = s.gm?.state, [quiet, setQuiet] = useState(false);
+  useEffect(() => { let last = Date.now(), v = 0; const t = setInterval(() => { const x = Math.sqrt(session.levelOf(session.me.pid)); v = Math.max(x, v * .8); if (x > .12) last = Date.now(); bar.current?.style.setProperty('--v', v.toFixed(2)); setQuiet(Date.now() - last > 15000); }, 90); return () => clearInterval(t); }, []);
+  let [done, text, bad] = EAR[session.ear] || [0, quiet ? 'Звука с микрофона нет уже 15 секунд. Если ты говоришь, выбери другой микрофон в меню.' : 'Говори: полоса слева должна двигаться.'];
+  if (!snd.micOk) [done, text, bad] = [0, 'Браузер не получил микрофон.', 1];
+  else if (snd.muted) [done, text, bad] = [0, 'Микрофон выключен кнопкой сверху.', 1];
+  else if (session.net === 'lost') [done, text, bad] = [1, 'Нет связи с хозяином комнаты.', 2];
+  else if (['error', 'paused', 'limit'].includes(g)) [done, text, bad] = [0, g === 'paused' ? 'Мастер на паузе.' : g === 'limit' ? 'Закончился лимит Google. Мастер вернётся сам.' : 'Мастер не подключён к Google.', 4];
+  return html`<div class="chain" role="status"><div class="meter" ref=${bar} aria-hidden="true"><i></i></div><ol>${['Микрофон', 'Отправлено', 'Google', 'Мастер'].map((t, i) => html`<li key=${t} class=${cx(i < done && 'ok', bad === i + 1 && 'bad')}>${t}</li>`)}</ol><p class=${bad ? 'warn' : ''}>${text}</p></div>`;
 }
 
 // ——— рассказ ———
@@ -151,6 +171,7 @@ function Menu({ close }) {
   return html`<div class="veil" onClick=${close}><div class="menu" ref=${box} tabindex="-1" role="dialog" aria-label="Меню" onClick=${e => e.stopPropagation()}>
     <header><h2>Меню</h2><button class="btn quiet" aria-label="Закрыть" onClick=${close}><${Icon} name="close" /></button></header>
     <h3>Ссылка для друзей</h3><${CopyLink} value=${session.link_} />
+    <${MicPick} />
     <h3>Громкость</h3><label class="range"><span>Мастер</span><input id="vol-gm" type="range" min="0" max="1" step="0.05" value=${v.master} onInput=${vol('master')} /></label><label class="range"><span>Друзья</span><input id="vol-fr" type="range" min="0" max="1" step="0.05" value=${v.voice} onInput=${vol('voice')} /></label>
     ${session.isHost && html`<h3>Кто ведёт игру</h3><div class="picks">${disk.get('key') && html`<${Choice} on=${s.master.kind === 'ai'} title="ИИ-мастер" onClick=${() => { if (s.master.kind !== 'ai') { session.setMaster('ai'); session.startMaster(true); } }} />`}${Object.values(s.players).filter(p => p.online).map(p => html`<${Choice} key=${p.pid} on=${s.master.pid === p.pid} title=${p.name} onClick=${() => { session.stopMaster(); session.setMaster(p.pid); }} />`)}</div>
       ${s.master.kind === 'ai' && html`<button class="btn wide" onClick=${() => { busy ? session.pause() : session.retryMaster(); close(); }}>${busy ? 'Поставить мастера на паузу' : 'Позвать мастера'}</button>`}`}

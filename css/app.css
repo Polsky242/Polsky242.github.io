@@ -96,6 +96,7 @@ label.btn:focus-within { outline: 3px solid var(--acc); outline-offset: 2px; }
 .big3 dd { font: 800 38px/1 Piazzolla, Georgia, serif; }
 .big3 small { font-size: 20px; color: var(--dim); }
 details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
+.micpick { display: grid; gap: 8px; margin-top: 14px; } .micpick .hint { display: flex; align-items: center; gap: 10px; margin: 0; } .alert-mic { flex: 1 1 300px; } .alert-mic .micpick { margin: 0; } .alert-mic .hint { color: inherit; }
 .trace { width: 100%; } .trace summary { font-weight: 500; font-size: 16px; color: var(--dim); }
 .trace pre { margin: 10px 0; padding: 12px 14px; max-height: 260px; overflow: auto; background: color-mix(in oklab, var(--bg) 78%, var(--panel)); border-radius: 4px; font: 14px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 18px; background: color-mix(in oklab, #b3273c 60%, var(--panel)); border-radius: 4px; font-weight: 500; }
@@ -206,12 +207,17 @@ details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
 /* стол */
 .table { display: grid; grid-template-columns: minmax(0, 1fr) 372px; height: 100dvh; overflow: hidden; }
 .table.for-gm { grid-template-columns: minmax(0, 1fr) 480px; }
-.stage { display: grid; grid-template-rows: minmax(260px, 2.3fr) auto auto minmax(150px, 1fr); min-height: 0; }
+.stage { display: grid; grid-template-rows: minmax(260px, 2.3fr) auto auto minmax(130px, 1fr) auto; min-height: 0; }
 .stage > .alert { margin: 12px 24px 0; }
 .view { position: relative; grid-row: 1; isolation: isolate; }
 .view::after { content: ''; position: absolute; inset: auto 0 0; height: 110px; background: linear-gradient(0deg, var(--bg), transparent); pointer-events: none; }
 .party { grid-row: 2; }
 .story { grid-row: 4; }
+.chain { grid-row: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 24px 14px; background: var(--deep); font-size: 16px; }
+.chain .meter { --v: 0; width: 120px; height: 12px; border-radius: 3px; overflow: hidden; background: color-mix(in oklab, var(--ink) 16%, var(--bg)); } .chain .meter i { display: block; height: 100%; background: var(--good); transform-origin: 0 50%; transform: scaleX(var(--v)); transition: transform .09s; }
+.chain ol { display: flex; flex-wrap: wrap; gap: 4px 16px; } .chain li { display: flex; align-items: center; gap: 7px; color: var(--dim); } .chain li::before { content: ''; width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 2px currentColor; }
+.chain li.ok { color: var(--good); } .chain li.ok::before { background: currentColor; } .chain li.bad { color: var(--bad); font-weight: 700; } .chain li.bad::before { background: currentColor; border-radius: 2px; }
+.chain p { flex: 1 1 260px; }
 .top { position: absolute; z-index: 3; inset: 0 0 auto; padding: max(14px, env(safe-area-inset-top)) 18px 40px 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 78%, transparent), transparent); }
 .top h1 { font-size: clamp(23px, 2.6vw, 34px); padding-top: 8px; }
 .top .row { flex-wrap: nowrap; }
@@ -308,6 +314,7 @@ details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
   .lobby::after { background: color-mix(in srgb, var(--bg) 74%, transparent); }
   .top { padding-left: 18px; } .fight { left: 18px; right: 18px; top: 74px; } .fight li { padding: 4px 9px; font-size: 16px; }
   .party { padding: 0 18px; margin-top: -36px; } .story { padding: 18px 18px 22px; } .side-body { padding-inline: 18px; }
+  .chain { padding-inline: 18px; } .chain .meter { width: 100%; } .chain ol { gap: 4px 11px; font-size: 15px; } .chain li { gap: 5px; }
   .copy { flex-wrap: wrap; } .copy input { flex: 1 1 100%; } .copy .btn { flex: 1; } .seat.gm { flex-basis: 258px; }
   .view:has(> .roll) { z-index: 50; } .roll { position: fixed; z-index: 50; padding: 40px 16px; background: color-mix(in srgb, var(--bg) 90%, transparent); } .roll .row .btn { width: 100%; }
   .gm-hero .row { flex-wrap: wrap; } .gm-hero .row input:not(.short) { flex: 1 1 150px; width: auto; } .picks.three .pick { padding-inline: 10px; }

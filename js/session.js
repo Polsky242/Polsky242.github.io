@@ -36,7 +36,7 @@ class Session {
     this.subs = new Set(); this.sound = new Sound(); this.role = null; this.s = null; this.net = 'idle'; this.caption = null; this.heard = null; this.notice = null;
     const me = disk.get('me') || {};
     this.me = { pid: me.pid || newId(), name: me.name || '' };
-    this.home = this.me.pid;
+    this.home = this.me.pid; this.sound.device = disk.get('mic', '');
     disk.set('me', this.me);
     addEventListener('pagehide', () => this.save(true));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.sound.ctx?.resume(); if (this.s?.phase === 'game') this.stayAwake(); } });
@@ -146,6 +146,7 @@ class Session {
   show(m) {
     if (m.t === 'sub') this.caption = m.done ? null : { id: m.id, text: m.text };
     else if (m.t === 'heard') { this.heard = { ...m, at: Date.now() }; clearTimeout(this.heardT); this.heardT = setTimeout(() => { this.heard = null; this.emit(); }, m.done ? 3800 : 6000); }
+    else if (m.t === 'ear') { this.ear = m.step; clearTimeout(this.earT); if (['called', 'nocall'].includes(m.step)) this.earT = setTimeout(() => { this.ear = null; this.emit(); }, 7000); }
     else if (m.t === 'note') this.tell(m.text, 'bad');
     this.emit();
   }
@@ -175,6 +176,7 @@ class Session {
     this.hearing = new Hearing({
       key, sound: this.sound, vocab: () => ['Мастер', ...this.game.party().map(h => h.name), ...(this.story.vocab || []), ...this.game.party().flatMap(h => h.abilities.map(a => a.name))], echo: () => this.ai?.lastWords || '',
       on: {
+        step: (pid, step) => { if (pid === this.me.pid) { if (step === 'voice') this.spoke = true; this.show({ t: 'ear', step }); } else this.link?.send({ t: 'ear', step }, pid); },
         heard: (pid, text, done, called) => this.broadcast({ t: 'heard', pid, text: text.slice(-220), done, called }),
         called: (pid, text, chat) => { this.game.say(pid, text); this.ai?.called(pid, text, chat); },
         trouble: (why, text) => { trace('слух', `переход на распознавание браузером: ${why} ${text}`); this.s.ears = 'browser'; this.changed(); this.localEars(); this.tell(`Распознавание речи через Google не заработало (${text}) Дальше речь распознаёт браузер каждого игрока: нужен Chrome или Edge.`, 'bad'); },
@@ -184,6 +186,8 @@ class Session {
     this.hearing.add(this.me.pid, 'me');
     for (const p of Object.values(this.s.players)) if (p.pid !== this.me.pid && this.sound.nodes.has(p.pid)) this.hearing.add(p.pid, p.pid);
     this.ai.start(resume);
+    this.spoke = false; this.deaf = false; clearTimeout(this.deafT);
+    this.deafT = setTimeout(() => { if (this.ai && !this.spoke) { this.deaf = true; trace('микрофон', 'за минуту не услышал хозяина'); this.emit(); } }, 60000);
   }
   stopMaster() { this.ai?.close(); this.hearing?.close(); this.ai = this.hearing = null; this.caption = null; if (this.s) this.s.gm = null; }
   retryMaster() { if (this.ai && this.s.gm?.state !== 'error') this.ai.retry(); else this.startMaster(true); }
@@ -232,6 +236,7 @@ class Session {
     if (!need && this.ears) { this.ears.stop(); this.ears = null; }
   }
   toggleMic() { this.sound.mute(!this.sound.muted); this.ownMic(); this.localEars(); this.emit(); }
+  async setMic(id) { this.sound.device = id; disk.set('mic', id); return this.retryMic(); }
   async retryMic() { const ok = await this.sound.openMic(); this.link?.setStream(this.sound.local); this.ownMic(); if (this.isHost) this.hearing?.add(this.me.pid, 'me'); this.emit(); return ok; }
   /** Игрок в сети, но его голос до нас не доходит. */
   silent(pid) { const p = this.s?.players[pid]; return !!p?.online && !!p.peer && pid !== this.me.pid && !!this.link && !this.link.hears(pid); }

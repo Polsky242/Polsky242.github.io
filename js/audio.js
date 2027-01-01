@@ -2,7 +2,7 @@
 import { trace } from './trace.js';
 
 export class Sound {
-  constructor() { this.ctx = null; this.nodes = new Map(); this.volume = { voice: 1, master: 1 }; this.local = null; this.micOk = false; this.muted = false; }
+  constructor() { this.ctx = null; this.nodes = new Map(); this.volume = { voice: 1, master: 1 }; this.local = null; this.micOk = false; this.muted = false; this.device = ''; }
 
   /** Вызывать из клика: иначе браузер не даст включить звук. */
   async init() {
@@ -17,7 +17,8 @@ export class Sound {
   async openMic() {
     await this.init();
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, ...(this.device && { deviceId: { ideal: this.device } }) } });
+      const tr = s.getAudioTracks()[0]; trace('микрофон', `открыт: ${tr?.label || 'без имени'}`); this.device = tr?.getSettings?.().deviceId || this.device;
       this.local?.getTracks().forEach(t => t.stop());
       this.local = s; this.micOk = true; this.micError = '';
       s.getAudioTracks().forEach(t => { t.enabled = !this.muted; });
@@ -29,6 +30,7 @@ export class Sound {
     this.watch('me', this.local);
     return this.micOk;
   }
+  async mics() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId); } catch { return []; } }
   mute(on) { this.muted = on; if (this.micOk) this.local.getAudioTracks().forEach(t => { t.enabled = !on; }); }
 
   /** Следит за громкостью дорожки, не воспроизводя её. */

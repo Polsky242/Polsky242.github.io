@@ -66,6 +66,14 @@ export function CopyLink({ value }) {
   return html`<div class="copy"><input ref=${ref} readonly value=${value} aria-label="Ссылка для друзей" onFocus=${e => e.target.select()} /><button class="btn main" onClick=${copy}>${done ? 'Скопировано' : 'Скопировать'}</button></div>`;
 }
 
+/** Выбор микрофона с живой полоской: сразу видно, слышит ли он тебя. */
+export function MicPick() {
+  const [list, setList] = useState([]), [id, setId] = useState(session.sound.device);
+  useEffect(() => { let on = true; const load = () => session.sound.mics().then(l => on && setList(l)); load(); navigator.mediaDevices?.addEventListener?.('devicechange', load); return () => { on = false; navigator.mediaDevices?.removeEventListener?.('devicechange', load); }; }, []);
+  const pick = async e => { setId(e.target.value); if (!(await session.setMic(e.target.value))) session.tell('Этот микрофон не открылся. Выбери другой.', 'bad'); };
+  return html`<div class="micpick"><label class="field"><span>Микрофон</span><select id="mic-pick" value=${id} onChange=${pick}>${list.map((d, i) => html`<option key=${d.deviceId} value=${d.deviceId}>${d.label || `Микрофон ${i + 1}`}</option>`)}</select></label><p class="hint"><${Level} of=${session.me.pid} /> Скажи что-нибудь: полоски должны двигаться.</p></div>`;
+}
+
 /** Журнал связи: помогает понять, почему не соединяется. */
 export function TraceBox() {
   const [text, setText] = useState('');

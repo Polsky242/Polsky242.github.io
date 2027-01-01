@@ -135,13 +135,14 @@ export function probeEars(key) {
  */
 export class Ears {
   constructor({ key, words, on }) {
-    Object.assign(this, { words, on, pre: [], talking: false, loud: 0, quiet: 0, floor: 0.004, parts: [], fails: 0, closed: false });
+    Object.assign(this, { words, on, pre: [], talking: false, loud: 0, quiet: 0, floor: 0.0015, low: 1, seen: 0, peak: 0, draft: '', got: false, mute: 0, parts: [], fails: 0, closed: false });
     this.wire = new Wire(key, 'слух');
     this.wire.onReady = () => { this.fails = 0; };
     this.wire.onMessage = m => this.read(m);
     this.wire.onClose = (code, reason, was) => {
       if (this.closed) return;
       const e = explain(reason, code);
+      if (!was || this.talking) this.on.step?.('offline');
       if (!was && ++this.fails >= 2) this.on.fail(e.why, e.text);
       if (this.talking) setTimeout(() => this.ensure(), 300);
     };
@@ -154,12 +155,16 @@ export class Ears {
   }
   send(data) { this.last = Date.now(); this.wire.put({ realtimeInput: { audio: { data, mimeType: 'audio/pcm;rate=16000' } } }); }
   feed(pcm, rms) {
-    const on = rms > Math.max(0.009, this.floor * 3.2), hold = rms > Math.max(0.006, this.floor * 1.9);
+    // Самое тихое место за две секунды и есть фоновый шум: так фраза закончится и при гудящем вентиляторе.
+    this.low = Math.min(this.low, rms);
+    if (++this.seen >= 40) { if (this.talking) this.floor = Math.max(this.floor, Math.min(this.low, 0.05)); this.low = 1; this.seen = 0; }
+    const on = rms > Math.max(0.004, this.floor * 3), hold = rms > Math.max(0.003, this.floor * 1.9);
+    this.peak = Math.max(this.peak, rms);
     if (!this.talking) {
       this.floor += (rms - this.floor) * (rms < this.floor ? 0.2 : 0.01);
       this.pre.push(pcm); if (this.pre.length > 8) this.pre.shift();
       this.loud = on ? this.loud + 1 : 0;
-      if (this.loud >= 2) { this.talking = true; this.quiet = 0; this.length = 0; this.on.start(); this.ensure(); for (const p of this.pre.splice(0)) this.send(b64(p)); }
+      if (this.loud >= 2) { this.talking = true; this.quiet = 0; this.length = 0; this.peak = rms; this.on.start(); this.ensure(); for (const p of this.pre.splice(0)) this.send(b64(p)); }
       return;
     }
     this.send(b64(pcm)); this.length++;
@@ -170,7 +175,8 @@ export class Ears {
     if (!this.talking) return;
     this.talking = false; this.loud = 0;
     this.wire.put({ realtimeInput: { audioStreamEnd: true } });
-    this.on.end();
+    this.on.end(); this.on.step?.('sent');
+    trace('слух', `фраза ${(this.length / 20).toFixed(1)} с, громкость ${this.peak.toFixed(3)}, шум ${this.floor.toFixed(4)}`);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 2600);
   }
@@ -178,14 +184,23 @@ export class Ears {
     if (m.goAway && !this.talking) { this.flush(); this.wire.cut(); return; }
     const c = m.serverContent;
     if (!c) return;
+    if (c.interimInputTranscription?.text) this.draft = c.interimInputTranscription.text;
     if (c.interimInputTranscription?.text) this.on.partial(this.join(c.interimInputTranscription.text));
     const t = c.inputTranscription?.text;
-    if (t) { this.add(t); this.on.partial(this.join('')); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), this.talking ? 1500 : 260); }
-    if ((c.turnComplete || c.generationComplete) && !this.talking && this.parts.length) this.flush();
+    if (t) { this.draft = ''; this.add(t); this.on.partial(this.join('')); clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), this.talking ? 1500 : 260); }
+    if ((c.turnComplete || c.generationComplete) && !this.talking && (this.parts.length || this.draft)) this.flush();
   }
   /** Итог приходит то целиком, то кусочками: повтор заменяем, продолжение дописываем. */
   add(t) { const last = this.parts.at(-1); if (last && t.trim().startsWith(last.trim())) this.parts[this.parts.length - 1] = t; else this.parts.push(t); }
   join(tail) { return [...this.parts, tail].filter(Boolean).reduce((a, b) => (a && !/\s$/.test(a) && !/^[\s.,!?…:;]/.test(b) ? a + ' ' + b : a + b), '').replace(/\s+/g, ' ').trim(); }
-  flush() { clearTimeout(this.timer); const s = this.join(''); this.parts = []; if (s) this.on.final(s); }
+  /** Итог иногда не приходит, тогда берём последний черновик. */
+  flush() {
+    clearTimeout(this.timer);
+    const s = this.join(this.draft); this.parts = []; this.draft = '';
+    if (s) { this.got = true; this.mute = 0; this.on.final(s); return; }
+    if (this.talking || this.length < 16) return;
+    trace('слух', 'голос был, текста нет'); this.on.step?.('notext');
+    if (!this.got && ++this.mute >= 4) this.on.fail('silent', 'Google слышит голос, но не присылает текст.');
+  }
   close() { this.closed = true; clearInterval(this.alive); clearTimeout(this.timer); this.wire.cut(); }
 }
