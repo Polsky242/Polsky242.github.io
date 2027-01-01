@@ -2,7 +2,7 @@
 import { trace } from './trace.js';
 
 export class Sound {
-  constructor() { this.ctx = null; this.nodes = new Map(); this.volume = { voice: 1, master: 1 }; this.local = null; this.micOk = false; this.muted = false; this.device = ''; }
+  constructor() { this.ctx = null; this.nodes = new Map(); this.volume = { voice: 1, master: 1 }; this.local = null; this.micOk = false; this.muted = false; this.device = ''; this.people = {}; this.gagged = false; }
 
   /** Вызывать из клика: иначе браузер не даст включить звук. */
   async init() {
@@ -21,7 +21,7 @@ export class Sound {
       const tr = s.getAudioTracks()[0]; trace('микрофон', `открыт: ${tr?.label || 'без имени'}`); this.device = tr?.getSettings?.().deviceId || this.device;
       this.local?.getTracks().forEach(t => t.stop());
       this.local = s; this.micOk = true; this.micError = '';
-      s.getAudioTracks().forEach(t => { t.enabled = !this.muted; });
+      s.getAudioTracks().forEach(t => { t.enabled = !this.muted && !this.gagged; });
     } catch (e) {
       this.micOk = false; trace('микрофон', `${e.name} ${e.message}`);
       this.micError = e.name === 'NotAllowedError' ? 'denied' : e.name === 'NotFoundError' ? 'none' : 'busy';
@@ -31,7 +31,10 @@ export class Sound {
     return this.micOk;
   }
   async mics() { try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId); } catch { return []; } }
-  mute(on) { this.muted = on; if (this.micOk) this.local.getAudioTracks().forEach(t => { t.enabled = !on; }); }
+  mute(on) { this.muted = on; this.applyMic(); }
+  /** Безмолвие в игре: микрофон молчит, что бы ни было нажато на кнопке. */
+  gag(on) { if (!!this.gagged === on) return false; this.gagged = on; this.applyMic(); return true; }
+  applyMic() { if (this.micOk) this.local.getAudioTracks().forEach(t => { t.enabled = !this.muted && !this.gagged; }); }
 
   /** Следит за громкостью дорожки, не воспроизводя её. */
   watch(id, stream) {
@@ -44,18 +47,26 @@ export class Sound {
   /** Включает чужой голос в наушники. kind: voice или master. */
   play(id, stream, kind) {
     const n = this.watch(id, stream), el = new Audio();
-    el.srcObject = stream; el.autoplay = true; el.playsInline = true; el.volume = this.volume[kind]; el.play().catch(() => { this.blocked = true; });
-    n.el = el; n.kind = kind;
+    el.srcObject = stream; el.autoplay = true; el.playsInline = true; n.el = el; n.kind = kind; n.id = id; this.applyVolume(n); el.play().catch(() => { this.blocked = true; });
     return n;
   }
   drop(id) {
     const n = this.nodes.get(id);
     if (!n) return;
     try { n.src.disconnect(); } catch { /* уже отключён */ }
-    n.tap?.disconnect(); if (n.el) { n.el.pause(); n.el.srcObject = null; }
+    n.tap?.disconnect(); n.amp?.disconnect(); if (n.el) { n.el.pause(); n.el.srcObject = null; }
     this.nodes.delete(id);
   }
-  setVolume(kind, v) { this.volume[kind] = v; for (const n of this.nodes.values()) if (n.kind === kind && n.el) n.el.volume = v; if (kind === 'master' && this.voice) this.voice.gain.gain.value = v; }
+  setVolume(kind, v) { this.volume[kind] = v; for (const n of this.nodes.values()) if (n.kind === kind) this.applyVolume(n); if (kind === 'master' && this.voice) this.voice.gain.gain.value = v; }
+  /** Громкость одного игрока: от 0 до 2. Громче обычного браузер умеет только через усилитель. */
+  setPerson(pid, v) { this.people[pid] = v; const n = this.nodes.get(pid); if (n) this.applyVolume(n); }
+  applyVolume(n) {
+    if (!n.el) return;
+    const v = this.volume[n.kind] * (n.kind === 'voice' ? this.people[n.id] ?? 1 : 1);
+    if (v === 1 && !n.amp) return;
+    if (!n.amp) { n.amp = this.ctx.createGain(); n.src.connect(n.amp).connect(this.ctx.destination); n.el.muted = true; }
+    n.amp.gain.value = v;
+  }
   unblock() { this.ctx?.resume(); for (const n of this.nodes.values()) n.el?.play().catch(() => {}); this.blocked = false; }
   level(id) {
     const n = this.nodes.get(id);

@@ -29,14 +29,14 @@ const tab = { get() { try { return sessionStorage.getItem('dnd.pid'); } catch { 
 const PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 
 // Что мастеру-человеку разрешено вызывать по сети.
-const GM_CAN = new Set(['check', 'attack', 'freeRoll', 'startFight', 'nextTurn', 'enemyAttack', 'endFight', 'ability', 'useItem', 'changeHp', 'give', 'openChapter', 'setScene', 'setPlace', 'rest', 'finish']);
+const GM_CAN = new Set(['check', 'attack', 'freeRoll', 'startFight', 'nextTurn', 'enemyAttack', 'endFight', 'ability', 'useItem', 'changeHp', 'give', 'openChapter', 'setScene', 'setPlace', 'rest', 'finish', 'silence']);
 
 class Session {
   constructor() {
     this.subs = new Set(); this.sound = new Sound(); this.role = null; this.s = null; this.net = 'idle'; this.caption = null; this.heard = null; this.notice = null;
     const me = disk.get('me') || {};
     this.me = { pid: me.pid || newId(), name: me.name || '' };
-    this.home = this.me.pid; this.sound.device = disk.get('mic', '');
+    this.home = this.me.pid; this.sound.device = disk.get('mic', ''); this.sound.people = disk.get('vols', {});
     disk.set('me', this.me);
     addEventListener('pagehide', () => this.save(true));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.sound.ctx?.resume(); if (this.s?.phase === 'game') this.stayAwake(); } });
@@ -102,7 +102,7 @@ class Session {
 
   /** Любое изменение стола: перерисовать у себя, разослать друзьям, сохранить. */
   changed() {
-    this.emit(); this.localEars();
+    this.applySilence(); this.emit(); this.localEars();
     if (this.s?.phase === 'end' && this.ai && !this.ending) { this.ending = true; setTimeout(() => { this.stopMaster(); this.ending = false; }, 300); }
     if (!this.flushT) this.flushT = setTimeout(() => this.flush(), 90);
     if (!this.saveT) this.saveT = setTimeout(() => this.save(), 1500);
@@ -131,6 +131,7 @@ class Session {
     if (m.t !== 'act') return;
     const g = this.game, a = m.args || {}, r = a.id && g.roll(a.id), boss = pid === this.me.pid || pid === g.gmPid;
     if (m.a === 'hero') { const late = g.s.phase === 'game' && !g.s.heroes[pid]; g.setHero(pid, a.choice); if (late && g.s.heroes[pid]) this.ai?.joined(g.s.heroes[pid]); }
+    else if (m.a === 'unsilence' && boss && (pid === this.me.pid || pid === g.gmPid)) g.silence({ hero: String(a.pid || ''), lift: true });
     else if (m.a === 'take') g.takeHero(pid, String(a.pid || ''));
     else if (m.a === 'roll' && r && (r.pid === pid || boss)) g.spin(r.id);
     else if (m.a === 'coin' && r?.pid === pid) g.useCoin(r.id);
@@ -217,7 +218,7 @@ class Session {
       this.s = { ...m.s, log: was?.log || [], speech: was?.speech || [] };
       this.link.setRoster(Object.values(this.s.players).filter(p => p.pid !== this.me.pid));
       if (was?.phase !== this.s.phase && this.s.phase === 'game') this.stayAwake();
-      this.localEars(); this.emit();
+      this.applySilence(); this.localEars(); this.emit();
     } else if (m.t === 'feed' && this.s) {
       const add = (a, b, cap) => { const last = a.at(-1)?.id || 0; return [...a, ...b.filter(x => x.id > last)].slice(-cap); };
       this.s.log = add(this.s.log, m.log, 140); this.s.speech = add(this.s.speech, m.speech, 90); this.emit();
@@ -231,11 +232,20 @@ class Session {
   /** Распознавание силами браузера: запасной путь для игроков и субтитры мастера-человека. На телефоне оно отбирает микрофон у звонка, поэтому там субтитров нет. */
   get captions() { return !PHONE && BrowserEars.ok; }
   localEars() {
-    const need = this.s?.phase === 'game' && !this.sound.muted && ((this.isGm && !PHONE) || (this.s.ears === 'browser' && !this.isGm));
+    const need = this.s?.phase === 'game' && !this.sound.muted && !this.silenced && ((this.isGm && !PHONE) || (this.s.ears === 'browser' && !this.isGm));
     if (need && !this.ears) { this.ears = new BrowserEars((text, done) => { if (this.isGm) this.act('gmsay', { text, done }); else if (done) this.act('stt', { text }); }); this.ears.start(); }
     if (!need && this.ears) { this.ears.stop(); this.ears = null; }
   }
   toggleMic() { this.sound.mute(!this.sound.muted); this.ownMic(); this.localEars(); this.emit(); }
+  setPerson(pid, v) { this.sound.setPerson(pid, v); disk.set('vols', this.sound.people); }
+  /** Игрок под безмолвием: сайт держит его микрофон выключенным, пока эффект не кончится. */
+  get silenced() { return this.s?.phase === 'game' && !this.isGm && this.hero?.silence || null; }
+  applySilence() {
+    const x = this.silenced;
+    if (x && x.id !== this.silenceId) { this.silenceId = x.id; this.silenceEnd = Date.now() + x.secs * 1000; }
+    if (!x) this.silenceId = null;
+    this.sound.gag(!!x);
+  }
   async setMic(id) { this.sound.device = id; disk.set('mic', id); return this.retryMic(); }
   async retryMic() { const ok = await this.sound.openMic(); this.link?.setStream(this.sound.local); this.ownMic(); if (this.isHost) this.hearing?.add(this.me.pid, 'me'); this.emit(); return ok; }
   /** Игрок в сети, но его голос до нас не доходит. */
@@ -248,7 +258,7 @@ class Session {
     this.stopMaster(); this.ears?.stop(); this.ears = null; this.link?.close(); this.link = null;
     for (const id of [...this.sound.nodes.keys()]) this.sound.drop(id);
     this.sound.local?.getTracks().forEach(t => t.stop()); this.sound.local = null;
-    this.lock?.release?.(); this.role = null; this.s = null; this.game = null; this.net = 'idle'; this.caption = this.heard = null;
+    this.sound.gag(false); this.lock?.release?.(); this.role = null; this.s = null; this.game = null; this.net = 'idle'; this.caption = this.heard = null;
     freeAll(); history.replaceState(null, '', location.pathname); this.emit();
   }
 }

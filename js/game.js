@@ -34,6 +34,7 @@ export class Game {
     this.speed = 1;
     state.rolls = [];   // обещания о бросках не переживают перезагрузку страницы
     if (state.fight?.stage === 'init') state.fight = null;
+    for (const h of Object.values(state.heroes)) h.silence = null;
   }
   changed() { this.s.updatedAt = Date.now(); this.onChange(this.s); }
   log(kind, text, more) {
@@ -256,6 +257,7 @@ export class Game {
     if (e.dead) return { error: `${e.name} уже повержен.` };
     if (h.down) return { error: `${h.name} без сознания и не может атаковать.` };
     const q = norm(weapon), w = (q && h.weapons.find(x => norm(x.name) === q || norm(x.name).includes(q) || q.includes(norm(x.name)))) || h.weapons[0];
+    if (h.silence && w.magic) return { error: `${h.name} под безмолвием и не может колдовать. Подойдёт обычное оружие или жест.` };
     let m = Game.mode(mode);
     if (e.exposed) { m = m === 'dis' ? 'normal' : 'adv'; e.exposed = false; }
     const res = await this.askRoll({
@@ -412,12 +414,28 @@ export class Game {
     return this.pass({ враг: e.name, итог: res.crit === 'hit' ? 'КРИТИЧЕСКОЕ ПОПАДАНИЕ' : 'ПОПАДАНИЕ', герой: h.name, урон: out.took, ...(out.note && { заметка: out.note }), у_героя_осталось: h.down ? '0, без сознания' : `${h.hp} из ${h.maxHp}` }, keep_turn);
   }
 
+  /** Безмолвие, кляп, чары: сайт глушит микрофон игрока. Длится по часам и не больше полутора минут, чтобы никто не застрял без голоса. */
+  silence({ hero, seconds, lift, reason }) {
+    const all = /^(все|весь|отряд|all)/.test(norm(hero)), list = all ? this.party() : [this.hero(hero)].filter(Boolean);
+    if (!list.length) return this.noHero(hero);
+    const off = lift === true || lift === 'true', secs = clamp(Math.round(Number(seconds) || 30), 10, 90), names = list.map(h => h.name).join(', ');
+    for (const h of list) {
+      if (off) { h.silence = null; continue; }
+      const id = uid('s');
+      h.silence = { id, secs, reason: String(reason || '').slice(0, 60) };
+      this.later(id, secs * 1000, () => { const x = Object.values(this.s.heroes).find(y => y.silence?.id === id); if (x) { x.silence = null; this.log('info', `${x.name} снова может говорить`, { pid: x.pid }); this.changed(); } });
+    }
+    this.log('magic', off ? `Голос возвращается: ${names}` : `Безмолвие, ${secs} с: ${names}`);
+    this.changed();
+    return off ? { голос_вернулся: names } : { лишены_голоса: names, секунд: secs, заметка: 'Голос вернётся сам. Пока герой молчит, его жесты могут описать товарищи.' };
+  }
+
   endFight({ outcome } = {}) {
     if (!this.s.fight) return { error: 'Сейчас нет боя.' };
     this.s.fight = null;
     const up = [];
     for (const h of this.party()) {
-      h.fx = []; h.next = [];
+      h.fx = []; h.next = []; h.silence = null;
       if (h.down) { h.hp = 1; h.down = false; up.push(h.name); }
     }
     this.log('fight', `Бой окончен${outcome ? ': ' + String(outcome).slice(0, 60) : ''}`);
@@ -435,6 +453,7 @@ export class Game {
     if (!h) return this.noHero(hero);
     const q = norm(ability), a = h.abilities.find(x => x.id === ability || norm(x.name) === q) || h.abilities.find(x => q && (norm(x.name).includes(q) || q.includes(norm(x.name))));
     if (!a) return { error: `У ${h.name} нет умения «${ability}». Есть: ${h.abilities.map(x => `${x.name} (${x.left})`).join(', ')}.` };
+    if (h.silence && ['wizard', 'cleric', 'bard'].includes(h.cls)) return { error: `${h.name} под безмолвием и не может произнести заклинание.` };
     if (a.left <= 0) return { error: `«${a.name}» уже потрачено до отдыха.` };
     const fx = ABILITIES[a.id].fx, needsFoe = ['hit', 'auto'].includes(fx.t) || (fx.t === 'foe' && fx.who === 'enemy');
     const foes = (this.s.fight?.enemies || []).filter(e => !e.dead);
@@ -601,7 +620,7 @@ export class Game {
   /** Короткая сводка для ИИ-мастера: ею начинается каждое обращение. */
   brief() {
     const s = this.s, f = s.fight;
-    const heroes = this.party().map(h => `${h.name} ${h.down ? 'без сознания' : `${h.hp}/${h.maxHp}`}${s.players[h.pid]?.online ? '' : ' (игрок отошёл)'}`).join('; ');
+    const heroes = this.party().map(h => `${h.name} ${h.down ? 'без сознания' : `${h.hp}/${h.maxHp}`}${s.players[h.pid]?.online ? '' : ' (игрок отошёл)'}${h.silence ? ' (под безмолвием)' : ''}`).join('; ');
     let fight = 'боя нет';
     if (f) {
       const now = f.stage === 'on' ? this.turnName(f.order[f.turn]) : null;

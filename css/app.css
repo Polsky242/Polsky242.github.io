@@ -287,6 +287,10 @@ details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
 .menu .copy { flex-wrap: wrap; } .menu .copy input { flex: 1 1 100%; } .menu .copy .btn { flex: 1; }
 .range { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 10px; min-height: 44px; }
 
+.range.person { grid-template-columns: minmax(84px, 1.1fr) 1.4fr 52px; } .range.person span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .range output { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+.silence { position: absolute; z-index: 2; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 70px 24px 60px; text-align: center; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: grayscale(1) blur(2px); pointer-events: none; animation: dissolve .6s; }
+.silence b { font: 800 clamp(32px, 4.6vw, 54px)/1 Piazzolla, Georgia, serif; } .silence span { font-size: 19px; }
+
 /* мастер-человек */
 .gmp { display: grid; gap: 12px; } .gmp h3 { margin: 10px 0 0; }
 .read { display: grid; gap: 10px; font-size: 18px; } .go { border: 0; background: none; padding: 4px 0; color: var(--acc); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }

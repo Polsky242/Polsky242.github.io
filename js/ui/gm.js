@@ -67,6 +67,7 @@ function Hp({ id }) { const [v, setV] = useState('5'); return html`<span class="
 function PartyTab() {
   const foes = (session.s.fight?.enemies || []).filter(e => !e.dead);
   return html`${party().map(h => html`<section class="gm-hero" key=${h.pid}><h3>${h.name}, ${h.hp} из ${h.maxHp}</h3><${Hp} id=${h.pid} /><${Give} h=${h} />
+      <div class="row">${h.silence ? html`<button class="btn small" onClick=${() => session.gm('silence', { hero: h.pid, lift: true })}>Вернуть голос</button>` : [15, 30, 60].map(n => html`<button class="btn small" key=${n} onClick=${() => session.gm('silence', { hero: h.pid, seconds: n })}>${n === 15 ? 'Безмолвие 15 с' : `${n} с`}</button>`)}</div>
       <details><summary>Умения и вещи</summary><ul class="plain">${h.abilities.map(a => html`<li key=${a.id} class=${cx(!a.left && 'spent')}><b>${a.name}, ${a.left} из ${a.uses}</b><span>${a.text}</span><${Use} h=${h} a=${a} foes=${foes} /></li>`)}${h.items.map(i => html`<li key=${i.name}><b>${i.name}${i.qty > 1 ? `, ${i.qty}` : ''}</b><span class="row"><button class="btn small" onClick=${() => session.gm('useItem', { hero: h.pid, item: i.name })}>Использовать</button><button class="btn small" onClick=${() => session.gm('give', { hero: h.pid, item: i.name, qty: -1 })}>Забрать</button></span></li>`)}</ul></details></section>`)}
     <button class="btn wide" disabled=${!!session.s.fight} onClick=${() => session.gm('rest')}>Привал: половина здоровья и все умения</button>`;
 }

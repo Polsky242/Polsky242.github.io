@@ -19,9 +19,9 @@ export function Table() {
     <section class="stage">
       <div class="view"><${Scene} id=${s.scene} />
         <header class="top"><h1>${s.place}</h1><div class="row">
-          <button class=${cx('round', session.sound.muted && 'off')} aria-pressed=${session.sound.muted} aria-label=${session.sound.muted ? 'Включить микрофон' : 'Выключить микрофон'} onClick=${() => session.toggleMic()}><${Icon} name=${session.sound.muted ? 'micoff' : 'mic'} /></button>
+          <button class=${cx('round', (session.sound.muted || session.silenced) && 'off')} aria-pressed=${session.sound.muted} aria-label=${session.sound.muted ? 'Включить микрофон' : 'Выключить микрофон'} onClick=${() => session.toggleMic()}><${Icon} name=${session.sound.muted || session.silenced ? 'micoff' : 'mic'} /></button>
           <button class="round" aria-label="Меню" aria-expanded=${menu} onClick=${() => setMenu(!menu)}><${Icon} name="menu" /></button></div></header>
-        <${Fight} />
+        <${Fight} /><${Silence} />
         <${RollStage} />
       </div>
       <${Party} />
@@ -49,6 +49,14 @@ function Trouble() {
   return html`<div class="alert"><p>${g.state === 'paused' ? 'Мастер на паузе: Google сейчас ничего не слышит.' : g.note || 'Мастер не отвечает.'}</p><button class="btn" onClick=${() => session.retryMaster()}>${g.state === 'paused' ? 'Продолжить игру' : 'Позвать снова'}</button></div>`;
 }
 
+/** Голос отняли: крупно на рисунке, с обратным отсчётом. */
+function Silence() {
+  const x = session.silenced, [, tick] = useState(0);
+  useEffect(() => { if (!x) return; const t = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(t); }, [x?.id]);
+  if (!x) return null;
+  return html`<div class="silence" role="status"><b>Безмолвие</b><span>${x.reason ? `${x.reason[0].toUpperCase() + x.reason.slice(1)}. ` : ''}Тебя никто не слышит ещё ${Math.max(1, Math.ceil((session.silenceEnd - Date.now()) / 1000))} с.</span></div>`;
+}
+
 // ——— герои ———
 function Party() {
   const s = session.s, f = s.fight, now = f?.stage === 'on' ? f.order[f.turn] : null;
@@ -57,7 +65,7 @@ function Party() {
       <div><b>${s.master.kind === 'ai' ? 'Мастер' : `${s.players[s.master.pid]?.name || 'Мастер'}`}</b><span>${s.master.kind === 'ai' ? GM_STATE[s.gm?.state] || 'Мастер' : 'ведёт игру'}</span></div><${Level} master=${s.master.kind === 'ai'} of=${s.master.pid} /></li>
     ${Object.values(s.heroes).filter(h => h.pid !== s.master.pid && s.players[h.pid]).map(h => html`<li key=${h.pid} class=${cx('seat', h.down && 'down', now?.k === 'h' && now.id === h.pid && 'turn', !s.players[h.pid].online && 'away')}>
       <div class="face">${h.name[0]}</div>
-      <div><b>${h.name}</b><span>${h.down ? 'без сознания' : !s.players[h.pid].online ? 'отошёл' : session.silent(h.pid) ? 'голос не соединился' : `${h.clsName}${s.players[h.pid].mic === 'off' ? ', молчит' : ''}`}</span>
+      <div><b>${h.name}</b><span>${h.down ? 'без сознания' : !s.players[h.pid].online ? 'отошёл' : h.silence ? 'под безмолвием' : session.silent(h.pid) ? 'голос не соединился' : `${h.clsName}${s.players[h.pid].mic === 'off' ? ', молчит' : ''}`}</span>
         <div class="hp" role="img" aria-label=${`Здоровье ${h.hp} из ${h.maxHp}`}><i style=${`width:${h.hp / h.maxHp * 100}%`}></i><em>${h.hp}/${h.maxHp}</em></div></div><${Level} of=${h.pid} /></li>`)}
   </ul>`;
 }
@@ -81,6 +89,7 @@ function Chain() {
   useEffect(() => { let last = Date.now(), v = 0; const t = setInterval(() => { const x = Math.sqrt(session.levelOf(session.me.pid)); v = Math.max(x, v * .8); if (x > .12) last = Date.now(); bar.current?.style.setProperty('--v', v.toFixed(2)); setQuiet(Date.now() - last > 15000); }, 90); return () => clearInterval(t); }, []);
   let [done, text, bad] = EAR[session.ear] || [0, quiet ? 'Звука с микрофона нет уже 15 секунд. Если ты говоришь, выбери другой микрофон в меню.' : 'Говори: полоса слева должна двигаться.'];
   if (!snd.micOk) [done, text, bad] = [0, 'Браузер не получил микрофон.', 1];
+  else if (session.silenced) [done, text, bad] = [0, 'На герое безмолвие. Микрофон включится сам.', 1];
   else if (snd.muted) [done, text, bad] = [0, 'Микрофон выключен кнопкой сверху.', 1];
   else if (session.net === 'lost') [done, text, bad] = [1, 'Нет связи с хозяином комнаты.', 2];
   else if (['error', 'paused', 'limit'].includes(g)) [done, text, bad] = [0, g === 'paused' ? 'Мастер на паузе.' : g === 'limit' ? 'Закончился лимит Google. Мастер вернётся сам.' : 'Мастер не подключён к Google.', 4];
@@ -163,6 +172,10 @@ function Sheet() {
   </div>`;
 }
 
+function Person({ p }) {
+  const [v, setV] = useState(session.sound.people[p.pid] ?? 1), hero = session.s.heroes[p.pid]?.name;
+  return html`<label class="range person"><span>${p.name}${hero && hero !== p.name ? `, ${hero}` : ''}</span><input type="range" min="0" max="2" step="0.05" value=${v} aria-label=${`Громкость: ${p.name}`} onInput=${e => { const x = +e.target.value; setV(x); session.setPerson(p.pid, x); }} /><output>${Math.round(v * 100)}%</output></label>`;
+}
 function Menu({ close }) {
   const s = session.s, [v, setV] = useState({ ...session.sound.volume }), box = useRef();
   const vol = k => e => { const x = +e.target.value; session.sound.setVolume(k, x); setV({ ...v, [k]: x }); };
@@ -172,7 +185,9 @@ function Menu({ close }) {
     <header><h2>Меню</h2><button class="btn quiet" aria-label="Закрыть" onClick=${close}><${Icon} name="close" /></button></header>
     <h3>Ссылка для друзей</h3><${CopyLink} value=${session.link_} />
     <${MicPick} />
-    <h3>Громкость</h3><label class="range"><span>Мастер</span><input id="vol-gm" type="range" min="0" max="1" step="0.05" value=${v.master} onInput=${vol('master')} /></label><label class="range"><span>Друзья</span><input id="vol-fr" type="range" min="0" max="1" step="0.05" value=${v.voice} onInput=${vol('voice')} /></label>
+    <h3>Громкость</h3><label class="range"><span>Мастер</span><input id="vol-gm" type="range" min="0" max="1" step="0.05" value=${v.master} onInput=${vol('master')} /></label><label class="range"><span>Все друзья</span><input id="vol-fr" type="range" min="0" max="1" step="0.05" value=${v.voice} onInput=${vol('voice')} /></label>
+    ${Object.values(s.players).filter(p => p.pid !== session.me.pid).map(p => html`<${Person} key=${p.pid} p=${p} />`)}
+    ${(session.isHost || session.isGm) && Object.values(s.heroes).filter(h => h.silence && h.pid !== s.master.pid).map(h => html`<button class="btn wide" key=${h.pid} onClick=${() => session.act('unsilence', { pid: h.pid })}>Снять безмолвие: ${h.name}</button>`)}
     ${session.isHost && html`<h3>Кто ведёт игру</h3><div class="picks">${disk.get('key') && html`<${Choice} on=${s.master.kind === 'ai'} title="ИИ-мастер" onClick=${() => { if (s.master.kind !== 'ai') { session.setMaster('ai'); session.startMaster(true); } }} />`}${Object.values(s.players).filter(p => p.online).map(p => html`<${Choice} key=${p.pid} on=${s.master.pid === p.pid} title=${p.name} onClick=${() => { session.stopMaster(); session.setMaster(p.pid); }} />`)}</div>
       ${s.master.kind === 'ai' && html`<button class="btn wide" onClick=${() => { busy ? session.pause() : session.retryMaster(); close(); }}>${busy ? 'Поставить мастера на паузу' : 'Позвать мастера'}</button>`}`}
     ${session.sound.blocked && html`<button class="btn wide" onClick=${() => session.sound.unblock()}>Включить звук</button>`}
