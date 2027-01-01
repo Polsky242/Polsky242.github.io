@@ -13,6 +13,8 @@ const COIN_MS = 20000;      // сколько ждём решения про м�
 const PHYSICAL = ['рубящий', 'колющий', 'дробящий'];
 
 const uid = p => p + Math.random().toString(36).slice(2, 9);
+/** Чем бьёт герой, у которого отобрали оружие. */
+const FISTS = { id: 'fists', name: 'Кулаки', dice: '1d2', stat: 'str', type: 'дробящий' };
 /** Мастер зовёт в бой того, кто уже мёртв. */
 class Dead { constructor(d) { this.answer = { error: `${d.name} мёртв: погиб в месте «${d.place}»${d.why ? `, ${d.why}` : ''}. Мёртвые не встают. Если это кто-то другой, назови его иначе.` }; } }
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -670,6 +672,38 @@ export class Game {
     this.log('scene', this.s.place); this.changed();
     return { место: this.s.place, дальше: 'Сюжет их больше не держит. Опиши место и последствия их выбора, потом отдай слово игрокам.' };
   }
+  /** Героев схватили: оружие, вещи и золото у тюремщиков, отряд в темнице. «вернуть» отдаёт всё назад. */
+  arrest({ hero, place, by, scene, action }, allowed) {
+    const all = norm(hero) === 'все', list = all ? this.party() : [this.hero(hero)].filter(Boolean);
+    if (!list.length) return this.noHero(hero);
+    if (/^вер/.test(norm(action))) {
+      const back = list.filter(h => h.seized);
+      if (!back.length) return { error: 'У этих героев ничего не отбирали.' };
+      for (const h of back) {
+        const z = h.seized; h.seized = null;
+        h.weapons = [...z.weapons, ...h.weapons.filter(w => w.id !== FISTS.id && !z.weapons.some(x => x.id === w.id))];
+        for (const it of z.items) { const have = h.items.find(x => norm(x.name) === norm(it.name)); if (have) have.qty += it.qty; else h.items.push(it); }
+        h.gold += z.gold;
+      }
+      const names = back.map(h => h.name).join(', ');
+      this.log('loot', `${names} возвращают свои вещи`); this.changed();
+      return { вещи_вернулись: names };
+    }
+    if (this.s.fight) this.endFight({ outcome: 'герои схвачены' });
+    const taken = [];
+    for (const h of list) {
+      if (h.seized) continue;
+      const magic = h.weapons.filter(w => w.magic);
+      h.seized = { weapons: h.weapons.filter(w => !w.magic), items: h.items, gold: h.gold };
+      taken.push(`${h.name}: ${[...h.seized.weapons.map(w => w.name), ...h.items.map(i => i.name), ...(h.gold ? [`${h.gold} золотых`] : [])].join(', ') || 'ничего'}`);
+      h.weapons = magic.length ? magic : [FISTS]; h.items = []; h.gold = 0; h.down = false; h.hp = Math.max(1, h.hp);
+    }
+    const names = list.map(h => h.name).join(', '), who = String(by || '').slice(0, 40);
+    this.goOff({ place: place || 'Темница', scene, story: `${names} в плену${who ? `, их держат ${who}` : ''}, вещи отобраны` }, allowed);
+    this.log('down', `${names} схвачены${who ? `: ${who}` : ''}, вещи отобраны`);
+    this.remember({ fact: `${names} схвачены${who ? ` (${who})` : ''} в месте «${this.s.place}», вещи у тюремщиков` });
+    return { схвачены: names, отобрано: taken, место: this.s.place, дальше: 'Опиши, где они и кто их стережёт, что их ждёт: суд, виселица, каторга, продажа. Оставь одну трудную лазейку. Если герои вернут вещи, вызови arrest с action «вернуть».' };
+  }
   /** Кто из мира погиб. named: смерть отметил сам мастер, такое имя больше не появится живым. */
   buried(name, why = '', named = false) {
     const title = String(name || '').trim().slice(0, 40);
@@ -767,7 +801,7 @@ export class Game {
   /** Короткая сводка для ИИ-мастера: ею начинается каждое обращение. */
   brief() {
     const s = this.s, f = s.fight;
-    const heroes = this.party().map(h => `${h.name} ${h.down ? 'без сознания' : `${h.hp}/${h.maxHp}`}${s.players[h.pid]?.online ? '' : ' (игрок отошёл)'}${h.silence ? ' (под безмолвием)' : ''}`).join('; ');
+    const heroes = this.party().map(h => `${h.name} ${h.down ? 'без сознания' : `${h.hp}/${h.maxHp}`}${s.players[h.pid]?.online ? '' : ' (игрок отошёл)'}${h.silence ? ' (под безмолвием)' : ''}${h.seized ? ' (в плену, без вещей)' : ''}`).join('; ');
     let fight = 'боя нет';
     if (f) {
       const now = f.stage === 'on' ? this.turnName(f.order[f.turn]) : null;

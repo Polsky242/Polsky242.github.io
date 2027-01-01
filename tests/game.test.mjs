@@ -47,6 +47,11 @@ r = await g.startFight({ enemies: [{ name: 'освальд' }] }); assert(/мё�
 r = await g.attack({ hero: 'Торин', enemy: 'Освальд' }); assert(/мёртв/.test(r.error), JSON.stringify(r)); assert.equal(g.s.fight, null);
 const t3 = setInterval(() => { for (const x of g.s.rolls) { if (x.stage === 'wait') g.spin(x.id); if (x.stage === 'coin') g.finalize(x.id); } }, 1);
 r = await g.startFight({ enemies: [{ name: 'Скелет' }] }); clearInterval(t3); assert(!r.error, JSON.stringify(r)); g.endFight({});
+// плен: вещи, оружие и золото у тюремщиков, бьёт кулаками, потом всё возвращается
+const gold0 = g.s.heroes.p1.gold, items0 = g.s.heroes.p1.items.length;
+r = g.arrest({ hero: 'Торин', by: 'стража', place: 'Городская тюрьма' }, ['tomb-door']); assert.equal(r.схвачены, 'Торин', JSON.stringify(r));
+assert.equal(g.s.heroes.p1.gold, 0); assert.equal(g.s.heroes.p1.items.length, 0); assert.equal(g.s.heroes.p1.weapons[0].id, 'fists'); assert.equal(g.s.place, 'Городская тюрьма'); assert(/в плену/.test(g.brief()), g.brief());
+r = g.arrest({ hero: 'Торин', action: 'вернуть' }, []); assert.equal(g.s.heroes.p1.gold, gold0); assert.equal(g.s.heroes.p1.items.length, items0); assert.notEqual(g.s.heroes.p1.weapons[0].id, 'fists');
 g.finish({ result: 'победа', summary: 'ок' }); assert.equal(g.s.phase, 'end'); assert(g.s.result.win);
 console.log(g.brief()); console.log(g.s.log.slice(-14).map(l => l.kind + ' | ' + l.text).join('\n')); console.log('OK', JSON.stringify(g.s).length, 'bytes');
 process.exit(0);
