@@ -325,3 +325,8 @@ details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
   .top { padding-bottom: 56px; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 88%, transparent) 34%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* выбор ИИ */
+.key.brain { padding-bottom: 4px; } .with { display: flex; gap: 8px; align-items: flex-end; } .with .field { flex: 1; } .with .btn { min-height: 48px; }
+.cmd { display: flex; gap: 8px; align-items: center; } .cmd code { flex: 1; padding: 10px 12px; border-radius: 4px; background: color-mix(in oklab, var(--bg) 78%, var(--panel)); font: 14px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .brains { grid-template-columns: 1fr; } .with { flex-wrap: wrap; } .with .field { flex-basis: 100%; } }

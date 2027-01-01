@@ -5,6 +5,8 @@ import { Sound } from './audio.js';
 import { Hearing, BrowserEars } from './hearing.js';
 import { AiMaster } from './master.js';
 import { Intent } from './intent.js';
+import { Ears } from './gemini.js';
+import { BrowserVoice, PhraseEars, askShort, isLocal } from './brain.js';
 import { adventureById } from './adventures/index.js';
 import { buildHero, cleanName } from './rules.js';
 import { trace } from './trace.js';
@@ -28,6 +30,10 @@ export const openElsewhere = async room => !held.has('dnd-room-' + room) && !!(a
 const newId = () => crypto.randomUUID?.() || String(Math.random()).slice(2);
 const tab = { get() { try { return sessionStorage.getItem('dnd.pid'); } catch { return null; } }, set(v) { try { sessionStorage.setItem('dnd.pid', v); } catch { /* нет доступа */ } } };
 const PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+
+/** Настройки ИИ вместе с ключами. Живут только в браузере хозяина и друзьям не рассылаются. */
+export const getBrain = () => { const b = disk.get('brain'); return b?.kind && b.kind !== 'gemini' ? { tts: { kind: 'browser' }, stt: { kind: 'browser' }, ...b } : { kind: 'gemini', key: disk.get('key', '') }; };
+export const hasBrain = () => { const b = getBrain(); return b.kind === 'gemini' ? !!b.key : !!(b.base && b.model); };
 
 // Что мастеру-человеку разрешено вызывать по сети.
 const GM_CAN = new Set(['check', 'attack', 'freeRoll', 'startFight', 'nextTurn', 'enemyAttack', 'endFight', 'ability', 'useItem', 'changeHp', 'give', 'openChapter', 'setScene', 'setPlace', 'rest', 'finish', 'silence']);
@@ -149,6 +155,8 @@ class Session {
     if (m.t === 'sub') this.caption = m.done ? null : { id: m.id, text: m.text };
     else if (m.t === 'heard') { this.heard = { ...m, at: Date.now() }; clearTimeout(this.heardT); this.heardT = setTimeout(() => { this.heard = null; this.emit(); }, m.done ? 3800 : 6000); }
     else if (m.t === 'ear') { this.ear = m.step; clearTimeout(this.earT); if (['called', 'nocall', 'queued'].includes(m.step)) this.earT = setTimeout(() => { this.ear = null; this.emit(); }, 7000); }
+    else if (m.t === 'speak') (this.mouth ||= new BrowserVoice({ volume: () => this.sound.volume.master })).sayText(m.text);
+    else if (m.t === 'hush') this.mouth?.stop();
     else if (m.t === 'note') this.tell(m.text, 'bad');
     this.emit();
   }
@@ -171,13 +179,14 @@ class Session {
   async startMaster(resume) {
     this.stopMaster();
     if (this.s.master.kind !== 'ai') return;
-    const key = disk.get('key', '');
+    const brain = getBrain(), key = disk.get('key', ''), stt = brain.kind === 'gemini' ? 'gemini' : brain.stt.kind;
+    this.s.master.brain = brain.kind; this.s.ears = stt === 'browser' ? 'browser' : null;
     this.ai = new AiMaster({
-      game: this.game, story: this.story, key, sound: this.sound, settings: this.s.master, send: m => this.broadcast(m),
+      game: this.game, story: this.story, brain, tell: m => this.link?.send(m), sound: this.sound, settings: this.s.master, send: m => this.broadcast(m),
       onStatus: (state, note) => { this.s.gm = { state, note }; this.changed(); },
     });
     const nameOf = pid => this.s.heroes[pid]?.name || this.s.players[pid]?.name || 'Игрок';
-    this.intent = new Intent({ key, scene: () => {
+    this.intent = new Intent({ key, short: brain.kind === 'gemini' ? undefined : isLocal(brain.base) ? null : (a, b) => askShort(brain, a, b), scene: () => {
       const s = this.s, f = s.fight, o = f?.stage === 'on' && f.order[f.turn], said = s.speech.filter(l => l.who === 'master').at(-1);
       return { said: (this.ai?.line?.text || said?.text || '').slice(-400), heroes: this.game.party().map(h => h.name).join(', ') + (this.game.introHero() ? `. Сейчас сцена героя ${this.game.introHero().name}` : ''), turn: o ? this.game.turnName(o) : '', alone: Object.values(s.players).filter(p => p.online).length < 2, asked: !!said && /\?\s*$/.test(said.text) && Date.now() - said.t < 25000 };
     } });
@@ -186,12 +195,12 @@ class Session {
         if (this.s.master.wake === 'word') return false;
         return this.intent.toMaster(text, chat.map(c => ({ name: nameOf(c.pid), text: c.text })), nameOf(pid));
       },
-      key, sound: this.sound, vocab: () => ['Мастер', ...this.game.party().map(h => h.name), ...(this.story.vocab || []), ...this.game.party().flatMap(h => h.abilities.map(a => a.name))], echo: () => this.ai?.lastWords || '',
+      make: stt === 'browser' ? null : o => (stt === 'api' ? new PhraseEars({ ...o, cfg: brain.stt }) : new Ears({ ...o, key })), sound: this.sound, vocab: () => ['Мастер', ...this.game.party().map(h => h.name), ...(this.story.vocab || []), ...this.game.party().flatMap(h => h.abilities.map(a => a.name))], echo: () => this.ai?.lastWords || '',
       on: {
         step: (pid, step) => { if (pid === this.me.pid) { if (step === 'voice') this.spoke = true; this.show({ t: 'ear', step }); } else this.link?.send({ t: 'ear', step }, pid); },
         heard: (pid, text, done, called) => this.broadcast({ t: 'heard', pid, text: text.slice(-220), done, called }),
         called: (pid, text, chat, byName) => { this.game.say(pid, text); if (byName) this.ai?.called(pid, text, chat); else if (this.ai?.overheard(pid, text, chat)) this.hearing?.on.step(pid, 'queued'); },
-        trouble: (why, text) => { trace('слух', `переход на распознавание браузером: ${why} ${text}`); this.s.ears = 'browser'; this.changed(); this.localEars(); this.tell(`Распознавание речи через Google не заработало (${text}) Дальше речь распознаёт браузер каждого игрока: нужен Chrome или Edge.`, 'bad'); },
+        trouble: (why, text) => { trace('слух', `переход на распознавание браузером: ${why} ${text}`); this.s.ears = 'browser'; this.changed(); this.localEars(); this.tell(`Распознавание речи не заработало (${text}) Дальше речь распознаёт браузер каждого игрока: нужен Chrome или Edge.`, 'bad'); },
       },
     });
     this.link.setMasterStream(this.sound.masterVoice.out.stream);
@@ -199,7 +208,7 @@ class Session {
     for (const p of Object.values(this.s.players)) if (p.pid !== this.me.pid && this.sound.nodes.has(p.pid)) this.hearing.add(p.pid, p.pid);
     this.ai.start(resume);
     this.spoke = false; this.deaf = false; clearTimeout(this.deafT);
-    this.deafT = setTimeout(() => { if (this.ai && !this.spoke) { this.deaf = true; trace('микрофон', 'за минуту не услышал хозяина'); this.emit(); } }, 60000);
+    this.deafT = setTimeout(() => { if (this.ai && !this.spoke && this.s.ears !== 'browser') { this.deaf = true; trace('микрофон', 'за минуту не услышал хозяина'); this.emit(); } }, 60000);
   }
   stopMaster() { this.ai?.close(); this.hearing?.close(); this.ai = this.hearing = null; this.caption = null; if (this.s) this.s.gm = null; }
   skipIntro() { this.game.skipIntro(); this.ai?.say('[Игроки просят пропустить пролог. Отряд уже знаком и взялся за дело.]\nСкажи в двух фразах, кто их нанял и зачем, и опиши первое место приключения.'); }
@@ -245,7 +254,7 @@ class Session {
   get captions() { return !PHONE && BrowserEars.ok; }
   localEars() {
     const need = this.s?.phase === 'game' && !this.sound.muted && !this.silenced && ((this.isGm && !PHONE) || (this.s.ears === 'browser' && !this.isGm));
-    if (need && !this.ears) { this.ears = new BrowserEars((text, done) => { if (this.isGm) this.act('gmsay', { text, done }); else if (done) this.act('stt', { text }); }); this.ears.start(); }
+    if (need && !this.ears) { this.ears = new BrowserEars((text, done) => { if (this.isGm) this.act('gmsay', { text, done }); else { if (text && !done && this.ear !== 'voice') this.show({ t: 'ear', step: 'voice' }); if (done) this.act('stt', { text }); } }, () => (this.sound.micOk ? this.sound.local?.getAudioTracks()[0] : null)); this.ears.start(); }
     if (!need && this.ears) { this.ears.stop(); this.ears = null; }
   }
   toggleMic() { this.sound.mute(!this.sound.muted); this.ownMic(); this.localEars(); this.emit(); }
@@ -270,7 +279,7 @@ class Session {
     this.stopMaster(); this.ears?.stop(); this.ears = null; this.link?.close(); this.link = null;
     for (const id of [...this.sound.nodes.keys()]) this.sound.drop(id);
     this.sound.local?.getTracks().forEach(t => t.stop()); this.sound.local = null;
-    this.sound.gag(false); this.lock?.release?.(); this.role = null; this.s = null; this.game = null; this.net = 'idle'; this.caption = this.heard = null;
+    this.mouth?.stop(); this.sound.gag(false); this.lock?.release?.(); this.role = null; this.s = null; this.game = null; this.net = 'idle'; this.caption = this.heard = null;
     freeAll(); history.replaceState(null, '', location.pathname); this.emit();
   }
 }

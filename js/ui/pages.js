@@ -5,10 +5,12 @@ import { ADVENTURES, adventureById } from '../adventures/index.js';
 import { VOICES, TONES } from '../config.js';
 import { checkKey, probeEars } from '../gemini.js';
 import { audition } from '../master.js';
+import { badBase, transcribe, wav } from '../brain.js';
+import { BrainForm } from './brain.js';
 import { readStory, toStory } from '../story.js';
 import { scene } from '../scenes.js';
 import { SEATS } from '../game.js';
-import { disk, forgetGame, savedGames, session } from '../session.js';
+import { disk, forgetGame, getBrain, hasBrain, savedGames, session } from '../session.js';
 
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'только что' : m < 60 ? `${m} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }); };
 
@@ -47,21 +49,33 @@ export function Setup({ go, pick }) {
   const [id, setId] = useState(pick || prefs.adventure || 'tomb'), [own, setOwn] = useState(() => disk.get('story'));
   const [kind, setKind] = useState(prefs.kind || 'ai'), [voice, setVoice] = useState(prefs.voice || 'Charon'), [tone, setToneId] = useState(prefs.tone || 'show');
   const [name, setName] = useState(session.me.name), [key, setKey] = useState(() => disk.get('key', '')), [check, setCheck] = useState(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [demo, setDemo] = useState(null);
+  const [brain, setBrainRaw] = useState(() => disk.get('brain') || { kind: 'gemini' }), gem = brain.kind === 'gemini';
+  const setBrain = patch => setBrainRaw(b => { const n = { ...b, ...patch }; disk.set('brain', n); setDemo(null); return n; });
   const story = id === 'custom' ? own : adventureById[id];
   useTone(story?.cover || 'tavern');
 
   const load = async f => { setError(''); try { const s = await (typeof f === 'string' ? toStory(f, 'Своя история') : readStory(f)); setOwn(s); disk.set('story', s); setId('custom'); } catch (e) { setError(e.message || 'Не получилось прочитать файл.'); } };
   useEffect(() => () => session.role || session.sound.voice?.stop(), []);
   const testKey = async () => { setCheck({ wait: true }); const r = await checkKey(key.trim()); setCheck(r); if (r.ok) disk.set('key', key.trim()); return r; };
-  const listen = async () => { setDemo({ wait: true }); await session.sound.init(); const [r, ears] = await Promise.all([audition({ key: key.trim(), sound: session.sound, voice, tone }), probeEars(key.trim())]); setDemo(r.ok && !ears.ok ? { ok: false, text: `Голос работает, а распознавание речи нет. ${ears.text} В игре речь будет распознавать сам браузер, для этого всем нужен Chrome или Edge.` } : r); if (r.ok) { setCheck({ ok: true }); disk.set('key', key.trim()); } };
+  const listenOther = async () => {
+    const b = getBrain(), no = badBase(b.base) || (!b.model && 'Впиши название модели.') || (b.tts.kind === 'api' && (badBase(b.tts.base) || (!b.tts.model && 'Впиши модель голоса.'))) || (b.stt.kind === 'api' && (badBase(b.stt.base) || (!b.stt.model && 'Впиши модель распознавания.'))) || (b.stt.kind === 'gemini' && !key.trim() && 'Для слуха Google нужен ключ Gemini.');
+    if (no) { const r = { ok: false, text: no }; setDemo(r); return r; }
+    setDemo({ wait: true }); await session.sound.init();
+    if (b.stt.kind === 'gemini') disk.set('key', key.trim());
+    const ears = b.stt.kind === 'api' ? transcribe(b.stt, wav([new Int16Array(16000)])).then(() => ({ ok: true }), e => ({ ok: false, text: e.message })) : b.stt.kind === 'gemini' ? probeEars(key.trim()) : Promise.resolve({ ok: true });
+    const [r, e] = await Promise.all([audition({ brain: b, sound: session.sound, tone }), ears]), all = r.ok && !e.ok ? { ok: false, text: `Мастер отвечает, а распознавание речи нет. ${e.text}` } : r;
+    setDemo(all); return all;
+  };
+  const listen = async () => { setDemo({ wait: true }); await session.sound.init(); const [r, ears] = await Promise.all([audition({ brain: { kind: 'gemini', key: key.trim() }, sound: session.sound, voice, tone }), probeEars(key.trim())]); setDemo(r.ok && !ears.ok ? { ok: false, text: `Голос работает, а распознавание речи нет. ${ears.text} В игре речь будет распознавать сам браузер, для этого всем нужен Chrome или Edge.` } : r); if (r.ok) { setCheck({ ok: true }); disk.set('key', key.trim()); } };
   const create = async () => {
     setError('');
     if (!name.trim()) return setError('Напиши своё имя: друзья увидят его в комнате.');
     if (!story) return setError('Загрузи историю или выбери готовый ваншот.');
-    if (kind === 'ai' && !key.trim()) return setError('Для ИИ-мастера нужен ключ Gemini.');
+    if (kind === 'ai' && gem && !key.trim()) return setError('Для ИИ-мастера нужен ключ Gemini.');
     setBusy(true);
     await session.sound.init();
-    if (kind === 'ai' && !check?.ok) { const r = await testKey(); if (!r.ok) { setBusy(false); return setError('Ключ пока не работает, причина написана под ним. Можно выбрать мастером кого-то из игроков и начать без ИИ.'); } }
+    if (kind === 'ai' && !gem && !demo?.ok) { const r = await listenOther(); if (!r.ok) { setBusy(false); return setError('Мастер пока не отвечает, причина написана под его настройками.'); } }
+    if (kind === 'ai' && gem && !check?.ok) { const r = await testKey(); if (!r.ok) { setBusy(false); return setError('Ключ пока не работает, причина написана под ним. Можно выбрать мастером кого-то из игроков и начать без ИИ.'); } }
     session.setName(name); disk.set('prefs', { adventure: id, kind, voice, tone });
     try { await session.host({ story, master: { kind, pid: kind === 'human' ? session.me.pid : null, voice, tone } }); } catch (e) { console.error(e); setError('Не получилось открыть комнату. Обнови страницу и попробуй снова.'); }
     setBusy(false);
@@ -78,16 +92,19 @@ export function Setup({ go, pick }) {
           ${own && html`<details><summary>Как мастер видит историю</summary><ol class="parts">${own.chapters.map(c => html`<li key=${c.id}><b>${c.title}</b> ${c.brief}</li>`)}</ol></details>`}</div>`}
       </section>
       <section><h2>Кто ведёт игру</h2>
-        <div class="picks two"><${Choice} big on=${kind === 'ai'} title="ИИ-мастер" note="Gemini Live слушает, думает и говорит" onClick=${() => setKind('ai')} /><${Choice} big on=${kind === 'human'} title="Кто-то из нас" note="Экран мастера: сценарий, проверки, бой" onClick=${() => setKind('human')} /></div>
+        <div class="picks two"><${Choice} big on=${kind === 'ai'} title="ИИ-мастер" note="Gemini, другой сервис или модель на твоём компьютере" onClick=${() => setKind('ai')} /><${Choice} big on=${kind === 'human'} title="Кто-то из нас" note="Экран мастера: сценарий, проверки, бой" onClick=${() => setKind('human')} /></div>
         ${kind === 'ai' ? html`<div class="key">
+          <${BrainForm} brain=${brain} set=${setBrain} gemKey=${key} setGemKey=${v => { setKey(v); setDemo(null); }} />
+          ${gem && html`
           <label class="field"><span>Ключ Gemini</span><input id="gemini-key" type="password" autocomplete="off" spellcheck="false" value=${key} onInput=${e => { setKey(e.target.value); setCheck(null); setDemo(null); }} /></label>
           <div class="row"><button class="btn" disabled=${!key.trim() || check?.wait} onClick=${testKey}>${check?.wait ? 'Проверяю…' : 'Проверить ключ'}</button>${check && !check.wait && html`<span class=${check.ok ? 'good' : 'warn'}>${check.ok ? 'Ключ работает.' : check.text}</span>`}</div>
           <p class="hint">Бесплатный ключ создаётся в <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Он нужен только тебе, друзьям ключ не понадобится. Хранится в этом браузере и отправляется только в Google.</p>
           <p class="hint">Google пускает <a href="https://aistudio.google.com/docs/available-regions" target="_blank" rel="noopener">не из всех стран</a> и только с 18 лет. На бесплатном тарифе он может использовать записи игры для улучшения своих продуктов, предупреди друзей.</p>
+          `}
           <h3>Характер</h3><div class="picks">${TONES.map(t => html`<${Choice} key=${t.id} big on=${tone === t.id} title=${t.name} note=${t.hint} onClick=${() => setToneId(t.id)} />`)}</div>
-          <h3>Голос</h3><div class="picks races">${VOICES.map(v => html`<${Choice} key=${v.id} on=${voice === v.id} title=${v.name} onClick=${() => { setVoice(v.id); setDemo(null); }} />`)}</div>
-          <div class="row"><button class="btn" disabled=${!key.trim() || demo?.wait} onClick=${listen}>${demo?.wait ? 'Зову мастера…' : 'Послушать голос'}</button>${demo && !demo.wait && html`<span class=${demo.ok ? 'good' : 'warn'} role="status">${demo.ok ? 'Мастер слышит и говорит, можно играть.' : demo.text}</span>`}</div>
-          ${!key.trim() && html`<p class="hint">Вставь ключ, и мастер поздоровается этим голосом.</p>`}</div>`
+          ${gem && html`<h3>Голос</h3><div class="picks races">${VOICES.map(v => html`<${Choice} key=${v.id} on=${voice === v.id} title=${v.name} onClick=${() => { setVoice(v.id); setDemo(null); }} />`)}</div>`}
+          <div class="row"><button class="btn" disabled=${(gem && !key.trim()) || demo?.wait} onClick=${gem ? listen : listenOther}>${demo?.wait ? 'Зову мастера…' : gem ? 'Послушать голос' : 'Проверить и послушать'}</button>${demo && !demo.wait && html`<span class=${demo.ok ? 'good' : 'warn'} role="status">${demo.ok ? (!gem && (brain.stt?.kind || 'browser') === 'browser' ? 'Мастер отвечает, можно играть.' : 'Мастер слышит и говорит, можно играть.') : demo.text}</span>`}</div>
+          ${gem && !key.trim() && html`<p class="hint">Вставь ключ, и мастер поздоровается этим голосом.</p>`}</div>`
         : html`<p class="hint">Сначала мастером будешь ты. В комнате роль можно передать другу. Если позвать мастера-ИИ захочется позже, создай новую комнату с ключом.</p><p class="hint">Слова мастера появляются на экране текстом, если он играет с компьютера в Chrome или Edge. Речь в текст переводит сам браузер и отправляет её для этого своему разработчику.</p>`}
       </section>
       <section><h2>Ты</h2><label class="field"><span>Твоё имя</span><input id="my-name" value=${name} maxlength="24" autocomplete="nickname" placeholder="Как тебя зовут друзья" onInput=${e => setName(e.target.value)} /></label>
@@ -106,7 +123,7 @@ export function Join({ room, go }) {
     <h1>Тебя зовут в партию</h1><p>Представься, и присоединишься к столу. Браузер попросит доступ к микрофону: вся игра идёт голосом.</p>
     <label class="field"><span>Твоё имя</span><input id="guest-name" ref=${input} value=${name} maxlength="24" autocomplete="nickname" onInput=${e => setName(e.target.value)} /></label>
     <button class="btn main large" disabled=${busy}>${busy ? 'Захожу…' : 'Войти'}</button>
-    <p class="hint">Если игру ведёт ИИ, твоя речь уходит в Google для распознавания. Лучше играть в наушниках.</p>
+    <p class="hint">Если игру ведёт ИИ, твоя речь уходит в сервис распознавания, обычно в Google. Лучше играть в наушниках.</p>
     <button type="button" class="btn quiet" onClick=${() => go('home')}>На главную</button></form></main>`;
 }
 
@@ -140,7 +157,7 @@ export function Lobby() {
         ${list.map(p => { const h = s.heroes[p.pid]; return html`<li key=${p.pid} class=${cx(!p.online && 'away')}><${Level} of=${p.pid} /><div><b>${p.name}${p.pid === me ? ' (ты)' : ''}</b><span>${p.pid === gm ? 'Мастер игры' : h ? `${h.name}, ${h.raceName.toLowerCase()}, ${h.clsName.toLowerCase()}` : p.online ? 'создаёт героя' : 'не в сети'}${p.mic === 'none' ? ', без микрофона' : p.mic === 'off' ? ', микрофон выключен' : ''}${session.silent(p.pid) ? ', голос пока не соединился' : ''}</span></div>${session.isHost && p.pid !== me && html`<button class="btn quiet" aria-label=${`Убрать игрока ${p.name}`} onClick=${() => session.kick(p.pid)}><${Icon} name="close" /></button>`}</li>`; })}
         ${Array.from({ length: Math.max(0, SEATS - list.length) }, (_, i) => html`<li key=${'e' + i} class="empty"><div><span>Свободное место</span></div></li>`)}</ul></section>
       <section><h2>Мастер</h2>${session.isHost
-        ? html`<div class="picks">${(ai || disk.get('key')) && html`<${Choice} on=${ai} title="ИИ-мастер" onClick=${() => session.setMaster('ai')} />`}${list.map(p => html`<${Choice} key=${p.pid} on=${p.pid === gm} title=${p.name} onClick=${() => session.setMaster(p.pid)} />`)}</div>`
+        ? html`<div class="picks">${(ai || hasBrain()) && html`<${Choice} on=${ai} title="ИИ-мастер" onClick=${() => session.setMaster('ai')} />`}${list.map(p => html`<${Choice} key=${p.pid} on=${p.pid === gm} title=${p.name} onClick=${() => session.setMaster(p.pid)} />`)}</div>`
         : html`<p>${ai ? 'Игру ведёт ИИ. Он отвечает на действия и вопросы. Перебить его можно словом «Мастер».' : `Игру ведёт ${s.players[gm]?.name || 'кто-то из вас'}.`}</p>`}</section>
       <div class="lobby-go">
         ${me !== gm && html`<button class=${cx('btn large', !hero && 'main')} onClick=${() => setBuild(true)}>${hero ? 'Изменить героя' : 'Создать героя'}</button>`}

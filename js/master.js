@@ -3,6 +3,7 @@ import { STATS } from './rules.js';
 import { SCENE_NAMES } from './scenes.js';
 import { TONES } from './config.js';
 import { Voice } from './gemini.js';
+import { ApiVoice, BrowserVoice, Chat } from './brain.js';
 import { trace } from './trace.js';
 
 const str = (description, more) => ({ type: 'STRING', description, ...more }), int = description => ({ type: 'INTEGER', description });
@@ -35,47 +36,54 @@ const declare = ([name, description, props, required, slow]) => ({ name, descrip
 
 const heroLine = h => `- ${h.name} (${h.she ? 'она' : 'он'}): ${h.raceName}, ${h.clsName}. ${STATS.map(x => `${x.name} ${h.stats[x.id] >= 0 ? '+' : ''}${h.stats[x.id]}`).join(', ')}. ${h.trait}: ${h.traitText} Оружие: ${h.weapons.map(w => w.name).join(', ')}. Умения: ${h.abilities.map(x => `«${x.name}» (${x.text})`).join(' ')}`;
 
+/** Кто думает за мастера и чьим голосом он говорит. tell: сообщения игрокам, чьи браузеры говорят сами. */
+const makeMind = (brain, o) => (brain.kind === 'gemini' ? new Voice({ key: brain.key, voice: o.voice, ...o.rest }) : new Chat({ brain, ...o.rest }));
+const makeMouth = (brain, sound, tell) => (brain.kind === 'gemini' ? sound.masterVoice : brain.tts.kind === 'api' ? new ApiVoice({ out: sound.masterVoice, cfg: brain.tts }) : new BrowserVoice({ name: brain.tts.name, volume: () => sound.volume.master, tell }));
+
 /** Проба до игры: то же соединение и те же настройки, что и за столом. Мастер здоровается выбранным голосом. */
-export function audition({ key, sound, voice, tone }) {
+export function audition({ brain, sound, voice, tone }) {
   return new Promise(done => {
-    const out = sound.masterVoice; let heard = false;
+    const out = makeMouth(brain, sound); let heard = false, sick = '';
+    out.fail = text => { sick = text; };
     out.stop(); out.fresh();
     const end = r => { clearTimeout(timer); v.close(); done(r); };
-    const v = new Voice({
-      key, voice, tools: TOOLS.map(declare),
+    const v = makeMind(brain, { voice, rest: {
+      tools: TOOLS.map(declare),
       system: () => `Ты мастер настольной ролевой игры. Твой характер: ${(TONES.find(t => t.id === tone) || TONES[0]).text}.\nRESPOND IN RUSSIAN. YOU MUST RESPOND UNMISTAKABLY IN RUSSIAN.`,
       on: {
         status: (s, note) => { if (s === 'error' || s === 'limit') end({ ok: false, text: note }); },
         audio: pcm => { heard = true; out.push(pcm); },
-        turnEnd: () => end(heard ? { ok: true } : { ok: false, text: 'Google ответил, но без голоса. Попробуй ещё раз.' }),
+        speech: s => { heard = true; out.sayText(s); },
+        turnEnd: () => end(heard && !sick ? { ok: true } : { ok: false, text: sick || 'Ответ пришёл пустой. Попробуй ещё раз.' }),
         text() {}, tool() {},
       },
-    });
-    const timer = setTimeout(() => end({ ok: false, text: 'Google не ответил за 20 секунд. Попробуй ещё раз.' }), 20000);
+    } });
+    const timer = setTimeout(() => end({ ok: false, text: 'Ответа нет слишком долго. Попробуй ещё раз.' }), brain.kind === 'gemini' ? 20000 : 90000);
     v.open(); v.say('Поздоровайся с отрядом одной короткой фразой в своём характере. Инструменты не вызывай.');
   });
 }
 
 export class AiMaster {
   /** send(message): короткие сообщения всем игрокам. onStatus(name, note): состояние для экрана. */
-  constructor({ game, story, key, sound, settings, send, onStatus }) {
+  constructor({ game, story, brain, tell, sound, settings, send, onStatus }) {
     Object.assign(this, { game, story, send, onStatus, settings, line: null, turns: 0, recap: false, news: [], held: [], state: 'connecting', note: '' });
-    this.sound = sound.masterVoice;
+    this.sound = makeMouth(brain, sound, tell);
     this.sound.onEnd = () => this.settle();
-    this.voice = new Voice({
-      key, voice: settings.voice, system: () => this.prompt(),
+    this.voice = makeMind(brain, { voice: settings.voice, rest: {
+      system: () => this.prompt(),
       tools: [...TOOLS, ...(story.custom ? [SET_SCENE] : [])].map(declare),
       on: {
         status: (s, note) => { this.net = s; this.note = note || ''; this.refresh(); },
         fresh: () => { if (this.voice.session < 2) return ''; if (this.voice.lost.length) return this.retell(); this.recap = true; return ''; },
         audio: pcm => { this.ensureLine(); this.sound.push(pcm); this.refresh(); },
+        speech: s => { this.ensureLine(); this.sound.sayText(s); this.refresh(); },
         text: t => { this.ensureLine(); this.line.text += t; },
         turnEnd: () => { if (this.line) this.line.over = true; this.settle(); },
         interrupted: () => this.hush(),
         dropped: () => { if (this.line) this.line.over = true; this.settle(); },
         tool: (calls, session) => this.tools(calls, session),
       },
-    });
+    } });
     this.timer = setInterval(() => this.tick(), 160);
   }
 

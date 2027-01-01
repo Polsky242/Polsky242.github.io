@@ -5,10 +5,10 @@ import { GmPanel } from './gm.js';
 import { MicNote, netText } from './pages.js';
 import { playDice, clatter } from '../dice.js';
 import { STATS, armorOf, attackBonus, enemyMood, signed, sumFx } from '../rules.js';
-import { disk, session } from '../session.js';
+import { hasBrain, session } from '../session.js';
 
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
-const GM_STATE = { connecting: 'Садится за стол…', listening: 'Слушает', thinking: 'Думает…', speaking: 'Говорит', dice: 'Ждёт бросок', limit: 'Лимит Google, вернётся через минуту', error: 'Не отвечает', paused: 'На паузе' };
+const GM_STATE = { connecting: 'Садится за стол…', listening: 'Слушает', thinking: 'Думает…', speaking: 'Говорит', dice: 'Ждёт бросок', limit: 'Лимит сервиса, скоро вернётся', error: 'Не отвечает', paused: 'На паузе' };
 
 export function Table() {
   const s = session.s, gm = session.isGm;
@@ -46,7 +46,7 @@ function Deaf() {
 function Trouble() {
   const g = session.s.gm;
   if (!session.isHost || !g || !['error', 'paused'].includes(g.state)) return null;
-  return html`<div class="alert"><p>${g.state === 'paused' ? 'Мастер на паузе: Google сейчас ничего не слышит.' : g.note || 'Мастер не отвечает.'}</p><button class="btn" onClick=${() => session.retryMaster()}>${g.state === 'paused' ? 'Продолжить игру' : 'Позвать снова'}</button></div>`;
+  return html`<div class="alert"><p>${g.state === 'paused' ? 'Мастер на паузе: сейчас он ничего не слышит.' : g.note || 'Мастер не отвечает.'}</p><button class="btn" onClick=${() => session.retryMaster()}>${g.state === 'paused' ? 'Продолжить игру' : 'Позвать снова'}</button></div>`;
 }
 
 /** Голос отняли: крупно на рисунке, с обратным отсчётом. */
@@ -82,7 +82,7 @@ function Fight() {
 }
 
 // ——— слышит ли меня система ———
-const EAR = { voice: [1, 'Слышу голос, жду конца фразы.'], sent: [2, 'Фраза ушла в Google, жду текст.'], called: [4, 'Мастер получил твои слова.'], judge: [3, 'Текст распознан. Решаю, к мастеру ли это.'], queued: [4, 'Мастер услышал и ответит, когда договорит или упадут кубики.'], nocall: [3, 'Похоже, это не мастеру. Если мастеру, скажи «Мастер».'], notext: [2, 'Голос отправлен, но Google не вернул текст. Повтори погромче.', 3], offline: [1, 'Нет связи с распознаванием Google. Подключаюсь снова.', 3] };
+const EAR = { voice: [1, 'Слышу голос, жду конца фразы.'], sent: [2, 'Фраза ушла на распознавание, жду текст.'], called: [4, 'Мастер получил твои слова.'], judge: [3, 'Текст распознан. Решаю, к мастеру ли это.'], queued: [4, 'Мастер услышал и ответит, когда договорит или упадут кубики.'], nocall: [3, 'Похоже, это не мастеру. Если мастеру, скажи «Мастер».'], notext: [2, 'Голос отправлен, но текст не вернулся. Повтори погромче.', 3], offline: [1, 'Нет связи с распознаванием речи. Подключаюсь снова.', 3] };
 /** Путь голоса от микрофона до мастера. Красный шаг показывает, где сломалось. */
 function Chain() {
   const bar = useRef(), snd = session.sound, s = session.s, g = s.gm?.state, [quiet, setQuiet] = useState(false);
@@ -92,8 +92,8 @@ function Chain() {
   else if (session.silenced) [done, text, bad] = [0, 'На герое безмолвие. Микрофон включится сам.', 1];
   else if (snd.muted) [done, text, bad] = [0, 'Микрофон выключен кнопкой сверху.', 1];
   else if (session.net === 'lost') [done, text, bad] = [1, 'Нет связи с хозяином комнаты.', 2];
-  else if (['error', 'paused', 'limit'].includes(g)) [done, text, bad] = [0, g === 'paused' ? 'Мастер на паузе.' : g === 'limit' ? 'Закончился лимит Google. Мастер вернётся сам.' : 'Мастер не подключён к Google.', 4];
-  return html`<div class="chain" role="status"><div class="meter" ref=${bar} aria-hidden="true"><i></i></div><ol>${['Микрофон', 'Отправлено', 'Google', 'Мастер'].map((t, i) => html`<li key=${t} class=${cx(i < done && 'ok', bad === i + 1 && 'bad')}>${t}</li>`)}</ol><p class=${bad ? 'warn' : ''}>${text}</p></div>`;
+  else if (['error', 'paused', 'limit'].includes(g)) [done, text, bad] = [0, g === 'paused' ? 'Мастер на паузе.' : g === 'limit' ? 'Закончился лимит сервиса. Мастер вернётся сам.' : 'ИИ мастера не отвечает.', 4];
+  return html`<div class="chain" role="status"><div class="meter" ref=${bar} aria-hidden="true"><i></i></div><ol>${['Микрофон', 'Отправлено', 'Распознано', 'Мастер'].map((t, i) => html`<li key=${t} class=${cx(i < done && 'ok', bad === i + 1 && 'bad')}>${t}</li>`)}</ol><p class=${bad ? 'warn' : ''}>${text}</p></div>`;
 }
 
 // ——— рассказ ———
@@ -189,7 +189,7 @@ function Menu({ close }) {
     ${Object.values(s.players).filter(p => p.pid !== session.me.pid).map(p => html`<${Person} key=${p.pid} p=${p} />`)}
     ${(session.isHost || session.isGm) && Object.values(s.heroes).filter(h => h.silence && h.pid !== s.master.pid).map(h => html`<button class="btn wide" key=${h.pid} onClick=${() => session.act('unsilence', { pid: h.pid })}>Снять безмолвие: ${h.name}</button>`)}
     ${session.isHost && s.intro && html`<h3>Пролог</h3><button class="btn wide" onClick=${() => { session.skipIntro(); close(); }}>Пропустить и начать приключение</button>`}
-    ${session.isHost && html`<h3>Кто ведёт игру</h3><div class="picks">${disk.get('key') && html`<${Choice} on=${s.master.kind === 'ai'} title="ИИ-мастер" onClick=${() => { if (s.master.kind !== 'ai') { session.setMaster('ai'); session.startMaster(true); } }} />`}${Object.values(s.players).filter(p => p.online).map(p => html`<${Choice} key=${p.pid} on=${s.master.pid === p.pid} title=${p.name} onClick=${() => { session.stopMaster(); session.setMaster(p.pid); }} />`)}</div>
+    ${session.isHost && html`<h3>Кто ведёт игру</h3><div class="picks">${hasBrain() && html`<${Choice} on=${s.master.kind === 'ai'} title="ИИ-мастер" onClick=${() => { if (s.master.kind !== 'ai') { session.setMaster('ai'); session.startMaster(true); } }} />`}${Object.values(s.players).filter(p => p.online).map(p => html`<${Choice} key=${p.pid} on=${s.master.pid === p.pid} title=${p.name} onClick=${() => { session.stopMaster(); session.setMaster(p.pid); }} />`)}</div>
       ${s.master.kind === 'ai' && html`<h3>Когда мастер отвечает</h3><div class="picks"><${Choice} big on=${s.master.wake !== 'word'} title="Сам понимает" note="на действия и вопросы" onClick=${() => session.setAi({ wake: 'smart' })} /><${Choice} big on=${s.master.wake === 'word'} title="Только по имени" note="на слово «Мастер»" onClick=${() => session.setAi({ wake: 'word' })} /></div>`}
       ${s.master.kind === 'ai' && html`<button class="btn wide" onClick=${() => { busy ? session.pause() : session.retryMaster(); close(); }}>${busy ? 'Поставить мастера на паузу' : 'Позвать мастера'}</button>`}`}
     ${session.sound.blocked && html`<button class="btn wide" onClick=${() => session.sound.unblock()}>Включить звук</button>`}

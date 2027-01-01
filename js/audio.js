@@ -106,6 +106,13 @@ class MasterVoice {
     this.live.add(s);
     s.onended = () => { this.live.delete(s); if (!this.live.size) this.onEnd?.(); };
   }
+  /** Готовый кусок звука от другого сервиса. Возвращает время начала. */
+  play(buf) {
+    const s = this.ctx.createBufferSource(); s.buffer = buf; s.connect(this.gain); s.connect(this.out); s.connect(this.an);
+    const at = this.at = Math.max(this.at, this.ctx.currentTime + 0.05); s.start(at); this.at += buf.duration; this.live.add(s);
+    s.onended = () => { this.live.delete(s); if (!this.live.size) this.onEnd?.(); };
+    return at;
+  }
   /** Доля сказанного от уже полученного звука. По ней открывается текст. */
   get progress() { return this.total ? Math.min(1, Math.max(0, 1 - (this.at - this.ctx.currentTime) / this.total)) : 0; }
   get playing() { return this.live.size > 0; }

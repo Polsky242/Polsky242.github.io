@@ -2,7 +2,7 @@
 const lines = [];
 
 export function trace(where, what = '') {
-  const text = String(what).replace(/(AIza|AQ\.|auth_tokens\/)[\w.-]+/g, '$1…').slice(0, 220);
+  const text = String(what).replace(/(AIza|AQ\.|auth_tokens\/)[\w.-]+/g, '$1…').replace(/\b(sk|gsk|pk)[-_][\w-]{6,}/g, '$1-…').slice(0, 220);
   lines.push(`${new Date().toISOString().slice(11, 19)} ${where}: ${text}`);
   if (lines.length > 900) lines.shift();
 }

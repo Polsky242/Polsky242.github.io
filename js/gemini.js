@@ -154,6 +154,7 @@ export class Ears {
     this.wire.connect(earsSetup(this.words()));
   }
   send(data) { this.last = Date.now(); this.wire.put({ realtimeInput: { audio: { data, mimeType: 'audio/pcm;rate=16000' } } }); }
+  sendPcm(pcm) { this.send(b64(pcm)); }
   feed(pcm, rms) {
     // Самое тихое место за две секунды и есть фоновый шум: так фраза закончится и при гудящем вентиляторе.
     this.low = Math.min(this.low, rms);
@@ -164,10 +165,10 @@ export class Ears {
       this.floor += (rms - this.floor) * (rms < this.floor ? 0.2 : 0.01);
       this.pre.push(pcm); if (this.pre.length > 8) this.pre.shift();
       this.loud = on ? this.loud + 1 : 0;
-      if (this.loud >= 2) { this.talking = true; this.quiet = 0; this.length = 0; this.peak = rms; this.on.start(); this.ensure(); for (const p of this.pre.splice(0)) this.send(b64(p)); }
+      if (this.loud >= 2) { this.talking = true; this.quiet = 0; this.length = 0; this.peak = rms; this.on.start(); this.ensure(); for (const p of this.pre.splice(0)) this.sendPcm(p); }
       return;
     }
-    this.send(b64(pcm)); this.length++;
+    this.sendPcm(pcm); this.length++;
     this.quiet = hold ? 0 : this.quiet + 1;
     if (this.quiet >= 13 || this.length > 20 * 45) this.stop();       // 650 мс тишины или слишком длинная речь
   }

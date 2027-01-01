@@ -1,5 +1,4 @@
 // Кто что сказал. Превращает голоса игроков в реплики и решает, обращаются ли к мастеру.
-import { Ears } from './gemini.js';
 import { trace } from './trace.js';
 
 const WAKE = /(^|[^а-яёa-z])(мастер|master)(?![а-яёa-z])/i;
@@ -9,19 +8,20 @@ const words = s => String(s).toLowerCase().replace(/ё/g, 'е').match(/[а-яa-z
 export class Hearing {
   /**
    * on: { heard(pid, text, done, called), called(pid, text, chat), trouble(why, text) }
+   * make(opts): создаёт распознавание для одного игрока. Без него речь распознают браузеры.
    * judge(pid, text, chat): обращена ли к мастеру фраза без слова «Мастер».
    * echo(): последние слова мастера, чтобы не принять его голос из колонок за реплику игрока.
    */
-  constructor({ key, sound, vocab, echo, judge, on }) { Object.assign(this, { key, sound, vocab, echo, judge, on, people: new Map(), chat: [], mode: 'gemini' }); }
+  constructor({ make, sound, vocab, echo, judge, on }) { Object.assign(this, { make, sound, vocab, echo, judge, on, people: new Map(), chat: [], mode: make ? 'cloud' : 'browser' }); }
 
   /** node: имя дорожки в Sound. */
   async add(pid, node) {
     this.remove(pid);
     const p = { pid, node, text: '', talking: false, ended: 0 };
     this.people.set(pid, p);
-    if (this.mode !== 'gemini') return;
-    p.ears = new Ears({
-      key: this.key, words: this.vocab,
+    if (this.mode !== 'cloud') return;
+    p.ears = this.make({
+      words: this.vocab,
       on: {
         start: () => { p.talking = true; this.on.step?.(pid, 'voice'); if (p.text) clearTimeout(p.timer); },
         end: () => { p.talking = false; p.ended = Date.now(); if (p.text) this.wait(p, 3200); },
@@ -35,7 +35,7 @@ export class Hearing {
   }
   remove(pid) { const p = this.people.get(pid); if (!p) return; clearTimeout(p.timer); p.ears?.close(); this.people.delete(pid); }
   fail(why, text) {
-    if (this.mode !== 'gemini') return;
+    if (this.mode !== 'cloud') return;
     this.mode = 'browser';                                 // дальше речь распознают браузеры самих игроков
     for (const p of this.people.values()) { p.ears?.close(); p.ears = null; }
     this.on.trouble(why, text);
@@ -74,7 +74,8 @@ export class Hearing {
 /** Распознавание силами браузера (Chrome, Edge). Запасной путь и субтитры для мастера-человека. */
 export class BrowserEars {
   static get ok() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
-  constructor(on) { this.on = on; this.run = false; }
+  /** track(): выбранный микрофон. Старые браузеры его не понимают и слушают микрофон по умолчанию. */
+  constructor(on, track) { this.on = on; this.track = track; this.run = false; }
   start() {
     if (this.run || !BrowserEars.ok) return;
     this.run = true;
@@ -84,9 +85,9 @@ export class BrowserEars {
       const r = this.r = new R();
       r.lang = 'ru-RU'; r.continuous = true; r.interimResults = true;
       r.onresult = e => { let live = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) this.on(t.trim(), true); else live += t; } if (live) this.on(live.trim(), false); };
-      r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.run = false; };
+      r.onerror = e => { if (!['no-speech', 'aborted'].includes(e.error)) trace('слух браузера', e.error); if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.run = false; };
       r.onend = () => { if (this.run) setTimeout(go, 250); };
-      try { r.start(); } catch { /* уже запущено */ }
+      try { const t = this.track?.(); if (t) r.start(t); else r.start(); } catch { try { r.start(); } catch { /* уже запущено */ } }
     };
     go();
   }
