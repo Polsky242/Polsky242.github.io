@@ -1,5 +1,5 @@
 // Игровой стол: сцена, герои, рассказ мастера, кубики и лист героя.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, RelayBox, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { GmPanel } from './gm.js';
 import { MicNote, netText } from './pages.js';
@@ -183,7 +183,7 @@ function Menu({ close }) {
   const busy = s.gm && !['paused', 'error'].includes(s.gm.state);
   return html`<div class="veil" onClick=${close}><div class="menu" ref=${box} tabindex="-1" role="dialog" aria-label="Меню" onClick=${e => e.stopPropagation()}>
     <header><h2>Меню</h2><button class="btn quiet" aria-label="Закрыть" onClick=${close}><${Icon} name="close" /></button></header>
-    <h3>Ссылка для друзей</h3><${CopyLink} value=${session.link_} />
+    <h3>Ссылка для друзей</h3><${CopyLink} value=${session.link_} />${session.isHost && html`<${RelayBox} />`}
     <${MicPick} />
     <h3>Громкость</h3><label class="range"><span>Мастер</span><input id="vol-gm" type="range" min="0" max="1" step="0.05" value=${v.master} onInput=${vol('master')} /></label><label class="range"><span>Все друзья</span><input id="vol-fr" type="range" min="0" max="1" step="0.05" value=${v.voice} onInput=${vol('voice')} /></label>
     ${Object.values(s.players).filter(p => p.pid !== session.me.pid).map(p => html`<${Person} key=${p.pid} p=${p} />`)}

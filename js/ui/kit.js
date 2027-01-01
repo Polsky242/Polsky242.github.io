@@ -66,6 +66,24 @@ export function CopyLink({ value }) {
   return html`<div class="copy"><input ref=${ref} readonly value=${value} aria-label="Ссылка для друзей" onFocus=${e => e.target.select()} /><button class="btn main" onClick=${copy}>${done ? 'Скопировано' : 'Скопировать'}</button></div>`;
 }
 
+const RELAY_BAD = { text: 'Не вижу в тексте адреса turn:, имени и пароля. Скопируй блок iceServers целиком.', auth: 'Сервис не принял имя и пароль. Новые начинают работать не сразу: подожди две минуты и проверь ещё раз.', reach: 'Пересылка не отвечает. Если доступ только что создан, подожди две минуты. Если нет, её может блокировать твоя сеть.', path: 'Пересылка отвечает, но сообщение через неё не прошло. Проверь ещё раз через минуту.' };
+/** Пересылка для тех, кто не может соединиться напрямую. Видит только хозяин. */
+export function RelayBox() {
+  const [text, setText] = useState(''), [st, setSt] = useState(null), on = !!session.relay, stuck = session.stuck && !on;
+  const save = async () => { setSt({ wait: true }); const r = await session.setRelay(text); if (r.ok) setText(''); setSt(r); };
+  return html`${session.stuck && html`<p class="alert" role="status">${on ? 'Друг стучится в комнату, но связь не проходит. Пришли ему эту ссылку заново: в ней есть настройки пересылки.' : 'Друг стучится в комнату, но соединиться напрямую не выходит. Включи пересылку ниже.'}</p>`}
+    ${on && st?.ok && html`<p class="good" role="status">Проверено: сообщение прошло через пересылку. Отправь друзьям ссылку заново.</p>`}
+    <details class="relay" open=${stuck || undefined}><summary>${on ? 'Пересылка включена' : 'Друг не может войти?'}</summary>
+      ${on ? html`<p>Если напрямую не выходит, связь пойдёт через пересылку. Её настройки уже внутри ссылки, поэтому старую ссылку замени новой.</p><button type="button" class="btn" onClick=${() => { session.dropRelay(); setSt(null); }}>Убрать пересылку</button>`
+      : html`<p>VPN, мобильный интернет и рабочие сети часто не пускают браузеры друг к другу. Тогда нужен сервер пересылки. Настроить его надо один раз.</p>
+        <ol><li>Заведи бесплатный аккаунт на <a href="https://dashboard.metered.ca/signup" target="_blank" rel="noopener">metered.ca</a>.</li><li>Открой раздел TURN Server, потом Credentials, и нажми Create Credential.</li><li>Нажми Get credential, потом Show ICE Servers Array. Скопируй весь блок и вставь сюда.</li></ol>
+        <label class="field"><span>Настройки пересылки</span><textarea id="relay" rows="4" autocomplete="off" spellcheck="false" value=${text} onInput=${e => setText(e.target.value)}></textarea></label>
+        <button type="button" class="btn" disabled=${!text.trim() || st?.wait} onClick=${save}>${st?.wait ? 'Проверяю…' : 'Проверить и включить'}</button>
+        ${st?.why && html`<p class="warn" role="status">${RELAY_BAD[st.why]}</p>`}
+        <p class="hint">Подойдёт и любой другой сервер TURN. Имя и пароль попадут в ссылку для друзей, поэтому не выкладывай её в открытый доступ.</p>`}
+    </details>`;
+}
+
 /** Выбор микрофона с живой полоской: сразу видно, слышит ли он тебя. */
 export function MicPick() {
   const [list, setList] = useState([]), [id, setId] = useState(session.sound.device);

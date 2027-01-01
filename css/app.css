@@ -330,3 +330,4 @@ details summary { cursor: pointer; font-weight: 700; padding: 10px 0; }
 .key.brain { padding-bottom: 4px; } .with { display: flex; gap: 8px; align-items: flex-end; } .with .field { flex: 1; } .with .btn { min-height: 48px; }
 .cmd { display: flex; gap: 8px; align-items: center; } .cmd code { flex: 1; padding: 10px 12px; border-radius: 4px; background: color-mix(in oklab, var(--bg) 78%, var(--panel)); font: 14px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 @media (max-width: 560px) { .brains { grid-template-columns: 1fr; } .with { flex-wrap: wrap; } .with .field { flex-basis: 100%; } }
+.relay { margin-top: 12px; } .relay > * + * { margin-top: 12px; } .relay ol { padding-left: 1.4em; list-style: decimal; } .hint + .alert, .alert + .relay { margin-top: 14px; } .relay li + li { margin-top: 6px; }

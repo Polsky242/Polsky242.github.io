@@ -4,9 +4,12 @@ import { html, useEffect, useState } from './ui/kit.js';
 import { End, Home, Join, Lobby, Setup, Waiting } from './ui/pages.js';
 import { Table } from './ui/table.js';
 import { openElsewhere, savedGames, session } from './session.js';
+import { unpackRelay } from './relay.js';
 import './trace.js';
 
-const roomFromHash = () => (/^#[a-z0-9]{7}$/.test(location.hash) ? location.hash.slice(1) : '');
+// В ссылке после кода комнаты могут идти настройки пересылки от хозяина.
+const hash = () => location.hash.match(/^#([a-z0-9]{7})(?:\.([\w-]+))?$/) || [];
+const roomFromHash = () => hash()[1] || '';
 /** Своя комната после перезагрузки: предлагаем вернуться. Чужая или открытая в соседней вкладке: вход для гостя. */
 const start = async () => { const room = roomFromHash(), mine = room && savedGames().some(g => g.room === room) && !(await openElsewhere(room)); return !room ? { page: 'home' } : mine ? { page: 'home', room } : { page: 'join', room }; };
 const first = await start();
@@ -21,7 +24,7 @@ function App() {
   const s = session.s;
   const view = session.role
     ? !s ? html`<${Waiting} />` : s.phase === 'lobby' ? html`<${Lobby} />` : s.phase === 'end' ? html`<${End} />` : html`<${Table} />`
-    : at.page === 'join' ? html`<${Join} room=${at.room} go=${go} />` : at.page === 'setup' ? html`<${Setup} go=${go} pick=${at.pick} key=${at.pick} />` : html`<${Home} go=${go} room=${at.room} />`;
+    : at.page === 'join' ? html`<${Join} room=${at.room} relay=${unpackRelay(hash()[2] || '')} go=${go} />` : at.page === 'setup' ? html`<${Setup} go=${go} pick=${at.pick} key=${at.pick} />` : html`<${Home} go=${go} room=${at.room} />`;
   return html`${view}${session.notice && html`<div class=${'toast ' + session.notice.kind} role="status" key=${session.notice.id}>${session.notice.text}</div>`}`;
 }
 navigator.serviceWorker?.register('sw.js').catch(() => { /* частный режим: обойдёмся */ });

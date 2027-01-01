@@ -1,5 +1,5 @@
 // Всё до начала игры: главная, создание комнаты, вход по ссылке, сбор отряда и финал.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, RelayBox, Level, Choice, Icon, MicPick, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { ADVENTURES, adventureById } from '../adventures/index.js';
 import { VOICES, TONES } from '../config.js';
@@ -115,10 +115,10 @@ export function Setup({ go, pick }) {
 }
 function PasteStory({ onText }) { const ref = useRef(); return html`<textarea ref=${ref} rows="8" aria-label="Текст истории" placeholder="Завязка, цель отряда, места и персонажи"></textarea><button class="btn" onClick=${() => onText(ref.current.value)}>Использовать этот текст</button>`; }
 
-export function Join({ room, go }) {
+export function Join({ room, go, relay }) {
   useTone('tavern');
   const [name, setName] = useState(session.me.name), [busy, setBusy] = useState(false), input = useRef();
-  const enter = async e => { e.preventDefault(); if (!name.trim()) return input.current.focus(); setBusy(true); session.setName(name); await session.sound.init(); await session.join(room); };
+  const enter = async e => { e.preventDefault(); if (!name.trim()) return input.current.focus(); setBusy(true); session.setName(name); await session.sound.init(); await session.join(room, relay); };
   return html`<main class="join"><${Scene} id="tavern" /><form class="sheet-card" onSubmit=${enter}>
     <h1>Тебя зовут в партию</h1><p>Представься, и присоединишься к столу. Браузер попросит доступ к микрофону: вся игра идёт голосом.</p>
     <label class="field"><span>Твоё имя</span><input id="guest-name" ref=${input} value=${name} maxlength="24" autocomplete="nickname" onInput=${e => setName(e.target.value)} /></label>
@@ -127,12 +127,12 @@ export function Join({ room, go }) {
     <button type="button" class="btn quiet" onClick=${() => go('home')}>На главную</button></form></main>`;
 }
 
-const NET = { connecting: 'Подключаюсь к комнате…', dialing: 'Комната нашлась. Соединяюсь с хозяином…', blocked: 'Комната есть, но прямое соединение не проходит. Обычно мешает VPN, рабочая сеть или блокировщик. Попробуй другую сеть или выключи VPN, я пока пробую дальше.', nohost: 'Хозяин ещё не открыл комнату. Жду его.', lost: 'Связь с хозяином пропала. Переподключаюсь.', offline: 'Нет связи с сервером знакомств. Пробую снова.', busy: 'Освобождаю адрес комнаты после прошлого раза. Это займёт до минуты.', full: 'В комнате уже четверо, мест нет.', unsupported: 'Этот браузер не умеет голосовую связь. Открой ссылку в Chrome, Edge, Firefox или Safari.' };
+const NET = { connecting: 'Подключаюсь к комнате…', dialing: 'Комната нашлась. Соединяюсь с хозяином…', blocked: 'Комната есть, но прямое соединение не проходит: мешает VPN, мобильная или рабочая сеть у тебя или у хозяина. Попроси хозяина включить пересылку под ссылкой для друзей и прислать ссылку заново. Я пока пробую дальше.', nohost: 'Хозяин ещё не открыл комнату. Жду его.', lost: 'Связь с хозяином пропала. Переподключаюсь.', offline: 'Нет связи с сервером знакомств. Пробую снова.', busy: 'Освобождаю адрес комнаты после прошлого раза. Это займёт до минуты.', full: 'В комнате уже четверо, мест нет.', unsupported: 'Этот браузер не умеет голосовую связь. Открой ссылку в Chrome, Edge, Firefox или Safari.' };
 export const netText = s => NET[s];
 
 export function Waiting() {
   useTone('tavern');
-  return html`<main class="join"><${Scene} id="tavern" /><div class="sheet-card" role="status"><h1>${session.net === 'full' ? 'Мест нет' : 'Одну минуту'}</h1><p>${NET[session.net] || 'Подключаюсь к комнате…'}</p><button class="btn" onClick=${() => session.leave()}>На главную</button><${TraceBox} /></div></main>`;
+  return html`<main class="join"><${Scene} id="tavern" /><div class="sheet-card" role="status"><h1>${session.net === 'full' ? 'Мест нет' : 'Одну минуту'}</h1><p>${session.net === 'blocked' && session.link?.relay ? 'Не прошло ни напрямую, ни через пересылку. Попробуй другую сеть и попроси хозяина проверить пересылку ещё раз. Я пока пробую дальше.' : NET[session.net] || 'Подключаюсь к комнате…'}</p><button class="btn" onClick=${() => session.leave()}>На главную</button><${TraceBox} /></div></main>`;
 }
 
 export function MicNote() {
@@ -152,7 +152,7 @@ export function Lobby() {
       <header><button class="btn quiet" onClick=${() => session.leave()}><${Icon} name="back" />Выйти</button><h1>${s.adventure.title}</h1></header>
       ${NET[session.net] && html`<p class="alert" role="status">${NET[session.net]}</p>`}
       <${MicNote} />
-      <section class="invite"><h2>Ссылка для друзей</h2><${CopyLink} value=${session.link_} /><p class="hint">Отправь её в любой чат. Комната живёт, пока открыта вкладка у ${session.isHost ? 'тебя' : 'хозяина'}.</p></section>
+      <section class="invite"><h2>Ссылка для друзей</h2><${CopyLink} value=${session.link_} /><p class="hint">Отправь её в любой чат. Комната живёт, пока открыта вкладка у ${session.isHost ? 'тебя' : 'хозяина'}.</p>${session.isHost && html`<${RelayBox} />`}</section>
       <section><h2>За столом</h2><ul class="seats">
         ${list.map(p => { const h = s.heroes[p.pid]; return html`<li key=${p.pid} class=${cx(!p.online && 'away')}><${Level} of=${p.pid} /><div><b>${p.name}${p.pid === me ? ' (ты)' : ''}</b><span>${p.pid === gm ? 'Мастер игры' : h ? `${h.name}, ${h.raceName.toLowerCase()}, ${h.clsName.toLowerCase()}` : p.online ? 'создаёт героя' : 'не в сети'}${p.mic === 'none' ? ', без микрофона' : p.mic === 'off' ? ', микрофон выключен' : ''}${session.silent(p.pid) ? ', голос пока не соединился' : ''}</span></div>${session.isHost && p.pid !== me && html`<button class="btn quiet" aria-label=${`Убрать игрока ${p.name}`} onClick=${() => session.kick(p.pid)}><${Icon} name="close" /></button>`}</li>`; })}
         ${Array.from({ length: Math.max(0, SEATS - list.length) }, (_, i) => html`<li key=${'e' + i} class="empty"><div><span>Свободное место</span></div></li>`)}</ul></section>

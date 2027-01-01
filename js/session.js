@@ -10,6 +10,7 @@ import { BrowserVoice, PhraseEars, askShort, isLocal } from './brain.js';
 import { adventureById } from './adventures/index.js';
 import { buildHero, cleanName } from './rules.js';
 import { trace } from './trace.js';
+import { packRelay, parseRelay, testRelay } from './relay.js';
 
 // ——— память браузера. Может быть недоступна, поэтому всё в try ———
 export const disk = {
@@ -59,7 +60,18 @@ class Session {
   get isHost() { return this.role === 'host'; }
   get isGm() { return !!this.s && this.s.master.kind === 'human' && this.s.master.pid === this.me.pid; }
   get hero() { return this.s?.heroes[this.me.pid]; }
-  get link_() { return `${location.origin}${location.pathname}#${this.room}`; }
+  get link_() { const r = this.isHost ? this.relay : this.link?.relay; return `${location.origin}${location.pathname}#${this.room}${r ? '.' + packRelay(r) : ''}`; }
+  /** Пересылка хозяина. Сохраняем, только если через неё прошло настоящее сообщение. */
+  get relay() { return disk.get('relay'); }
+  async setRelay(text) {
+    const r = parseRelay(text);
+    if (!r) return { ok: false, why: 'text' };
+    const out = await testRelay(r); trace('сеть', `проверка пересылки: ${out.ok ? 'работает' : out.why}`);
+    if (out.ok) { disk.set('relay', r); this.spread(r); }
+    return out;
+  }
+  dropRelay() { disk.del('relay'); this.spread(null); }
+  spread(r) { this.stuck = false; this.link?.setRelay(r); this.broadcast({ t: 'relay', r }); this.emit(); }
 
   // ——— хозяин ———
   async host({ story, master }) {
@@ -88,11 +100,12 @@ class Session {
     location.hash = this.room;
     await this.sound.openMic();
     this.link = new Link({
-      room: this.room, host: true, me: () => ({ pid: this.me.pid, name: this.me.name }),
+      room: this.room, host: true, relay: this.relay, me: () => ({ pid: this.me.pid, name: this.me.name }),
       on: {
         status: s => { this.net = s; if (s === 'ready' && this.link) { this.seat().peer = this.link.id; this.changed(); } this.emit(); },
-        guest: g => { const ok = this.game.join({ pid: g.pid, name: g.name }); if (ok) { this.s.players[g.pid].peer = g.peer; this.changed(); } return ok; },
-        welcome: pid => { if (this.s.master.pid === pid) this.link.send({ t: 'story', story: this.story }, pid); this.flush(); },
+        guest: g => { const ok = this.game.join({ pid: g.pid, name: g.name }); if (ok) { this.stuck = false; this.s.players[g.pid].peer = g.peer; this.changed(); } return ok; },
+        stuck: () => { this.stuck = true; this.emit(); },
+        welcome: pid => { if (this.relay) this.link.send({ t: 'relay', r: this.relay }, pid); if (this.s.master.pid === pid) this.link.send({ t: 'story', story: this.story }, pid); this.flush(); },
         gone: pid => this.game.setOnline(pid, false),
         message: (pid, m) => this.handle(pid, m),
         stream: (who, stream, kind) => { this.sound.play(who, stream, kind); if (kind === 'voice') this.hearing?.add(who, who); this.emit(); },
@@ -216,12 +229,12 @@ class Session {
   pause() { this.stopMaster(); this.s.gm = { state: 'paused', note: '' }; this.changed(); }
 
   // ——— гость ———
-  async join(room) {
+  async join(room, relay) {
     this.role = 'guest'; this.room = room; this.net = 'connecting';
     await this.sit(room);
     await this.sound.openMic();
     this.link = new Link({
-      room, host: false, me: () => ({ pid: this.me.pid, name: this.me.name }),
+      room, host: false, relay, me: () => ({ pid: this.me.pid, name: this.me.name }),
       on: {
         status: s => { this.net = s; if (s === 'ready') this.ownMic(); this.emit(); },
         message: (_, m) => this.fromHost(m),
@@ -244,6 +257,7 @@ class Session {
       const add = (a, b, cap) => { const last = a.at(-1)?.id || 0; return [...a, ...b.filter(x => x.id > last)].slice(-cap); };
       this.s.log = add(this.s.log, m.log, 140); this.s.speech = add(this.s.speech, m.speech, 90); this.emit();
     } else if (m.t === 'story') { this.story = m.story; this.emit(); }
+    else if (m.t === 'relay') this.link.setRelay(m.r);
     else if (m.t === 'full') { this.link.close(); this.net = 'full'; this.emit(); }
     else if (m.t === 'bye') { this.leave(); this.tell('Хозяин комнаты убрал тебя из партии.', 'bad'); }
     else this.show(m);

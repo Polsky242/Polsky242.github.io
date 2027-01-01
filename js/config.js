@@ -5,11 +5,10 @@ export const CONFIG = {
   // По умолчанию это общий бесплатный сервер PeerJS. Если заведёшь свой (пакет peer из npm), впиши его адрес сюда.
   peer: { host: '0.peerjs.com', port: 443, path: '/', secure: true },
 
-  // STUN помогает узнать внешний адрес, TURN пересылает голос, если напрямую соединиться не вышло.
-  // Пересылка тоже общая, от PeerJS, имя и пароль у неё публичные. Больше четырёх адресов замедляют соединение.
+  // STUN помогает узнать внешний адрес. Общедоступной пересылки (TURN) больше нет: серверы PeerJS отключены.
+  // Свою хозяин подключает на сайте, см. js/relay.js.
   ice: [
-    { urls: ['stun:stun.l.google.com:19302'] },
-    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:eu-0.turn.peerjs.com:3478?transport=tcp', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
   ],
 
   gemini: {

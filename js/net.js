@@ -1,6 +1,7 @@
 // Связь. Хозяин комнаты держит канал данных к каждому гостю, голоса ходят напрямую между всеми.
 import { CONFIG } from './config.js';
 import { trace } from './trace.js';
+import { iceWith } from './relay.js';
 
 const hostId = room => `dnd-ai-master-${room}-host`;
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -8,14 +9,14 @@ export const newRoomCode = () => Array.from(crypto.getRandomValues(new Uint8Arra
 
 export class Link {
   /** on: { status, message, guest, gone, stream, streamEnd } */
-  constructor({ room, host, me, on }) {
-    Object.assign(this, { room, host, me, on, conns: new Map(), calls: new Map(), lastSeen: Date.now(), dead: false, tries: 0, roster: [] });
+  constructor({ room, host, me, on, relay }) {
+    Object.assign(this, { room, host, me, on, relay, conns: new Map(), calls: new Map(), lastSeen: Date.now(), dead: false, tries: 0, roster: [] });
     this.start();
     this.beat = setInterval(() => this.tick(), 4000);
   }
   start() {
     if (this.dead) return;
-    const opts = { ...CONFIG.peer, config: { iceServers: CONFIG.ice } };
+    const opts = { ...CONFIG.peer, config: { iceServers: iceWith(this.relay) } };
     this.peer = this.host ? new window.Peer(hostId(this.room), opts) : new window.Peer(opts);
     const peer = this.peer;
     this.on.status('connecting');
@@ -32,6 +33,15 @@ export class Link {
       if (e.type === 'browser-incompatible') this.on.status('unsupported');
     });
   }
+  /** Новые настройки пересылки действуют со следующего соединения, открытые каналы не рвутся. */
+  setRelay(r) { this.relay = r; if (this.peer?.options) this.peer.options.config = { iceServers: iceWith(r) }; }
+  /** Пишет в журнал, какие пути нашёл браузер: host свой адрес, srflx внешний, relay пересылка. Самих адресов там нет. */
+  paths(c, who) {
+    const pc = c.peerConnection; if (!pc) return;
+    const mine = new Set();
+    pc.addEventListener('icecandidate', e => { const t = e.candidate?.type; if (t && !mine.has(t)) { mine.add(t); trace('сеть', `${who}: нашёлся путь ${t}`); } });
+    pc.addEventListener('icecandidateerror', e => { if (/^turns?:/.test(e.url || '')) trace('сеть', `${who}: пересылка не ответила, код ${e.errorCode}`); });
+  }
   restart(ms = 2000) { clearTimeout(this.again); this.again = setTimeout(() => { if (this.dead) return; try { this.peer.destroy(); } catch { /* уже закрыт */ } this.calls.clear(); this.start(); }, ms); }
   close() { this.dead = true; clearInterval(this.beat); clearTimeout(this.again); clearTimeout(this.dialAgain); try { this.peer.destroy(); } catch { /* уже закрыт */ } }
 
@@ -41,6 +51,7 @@ export class Link {
     const c = this.peer.connect(hostId(this.room), { reliable: true });
     if (!c) return this.redial(2500);
     this.conn = c;
+    this.paths(c, 'к хозяину');
     if (!this.blocked) this.on.status('dialing');
     c.on('iceStateChanged', s => trace('сеть', `канал к хозяину: ${s}`));
     c.on('open', () => { trace('сеть', 'канал к хозяину открыт'); this.blocked = false; this.lastSeen = Date.now(); this.conns.set('host', c); this.on.status('ready'); this.send({ t: 'hello', ...this.me(), peer: this.id }); });
@@ -48,12 +59,13 @@ export class Link {
     c.on('close', () => { if (this.conn === c && !this.dead) { this.conns.delete('host'); this.on.status('lost'); this.redial(1500); } });
     clearTimeout(this.openTimer);
     // Комната нашлась, но прямое соединение не проходит: обычно мешает сеть, VPN или блокировщик.
-    this.openTimer = setTimeout(() => { if (this.conn === c && !c.open && !this.dead) { trace('сеть', 'канал не открылся за 12 секунд'); this.blocked = true; this.on.status('blocked'); c.close(); this.redial(500); } }, 12000);
+    this.openTimer = setTimeout(() => { if (this.conn === c && !c.open && !this.dead) { trace('сеть', 'канал не открылся за 20 секунд'); this.blocked = true; this.on.status('blocked'); c.close(); this.redial(500); } }, 20000);
   }
   redial(ms) { clearTimeout(this.dialAgain); this.dialAgain = setTimeout(() => { if (this.dead) return; if (this.peer.destroyed) return this.restart(200); if (this.peer.disconnected) return this.redial(1500); this.dial(); }, ms); }
   accept(c) {
     if (!this.host) return c.close();
-    c.seen = Date.now();
+    c.seen = Date.now(); this.paths(c, 'к гостю');
+    setTimeout(() => { if (!c.open && !c.pid && !this.dead) { trace('сеть', 'гость стучится, но канал не открылся'); this.on.stuck?.(); } }, 15000);
     c.on('iceStateChanged', s => trace('сеть', `канал к гостю: ${s}`));
     c.on('data', d => { c.seen = Date.now(); this.read(c, d); });
     c.on('close', () => this.lose(c));
