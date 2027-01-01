@@ -1,7 +1,7 @@
 // Связь. Хозяин комнаты держит канал данных к каждому гостю, голоса ходят напрямую между всеми.
 import { CONFIG } from './config.js';
 import { trace } from './trace.js';
-import { iceWith } from './relay.js';
+import { iceWith, thrifty } from './relay.js';
 
 const hostId = room => `dnd-ai-master-${room}-host`;
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -118,10 +118,10 @@ export class Link {
     const alive = new Set(this.roster.filter(p => p.online).map(p => p.peer));
     for (const [k, c] of [...this.calls]) if (!alive.has(k.slice(k.indexOf(':') + 1))) { c.call.close(); this.end(k); }
   }
-  ring(p, kind, stream) { const call = this.peer.call(p.peer, stream, { metadata: { kind, pid: this.me().pid } }); if (call) this.hold(call, kind, p.pid, kind + ':' + p.peer); }
+  ring(p, kind, stream) { const call = this.peer.call(p.peer, stream, { metadata: { kind, pid: this.me().pid }, ...(this.relay && { sdpTransform: thrifty }) }); if (call) this.hold(call, kind, p.pid, kind + ':' + p.peer); }
   answer(call) {
     const kind = call.metadata?.kind === 'master' ? 'master' : 'voice', who = this.roster.find(p => p.peer === call.peer)?.pid || String(call.metadata?.pid || '');
-    call.answer(kind === 'voice' ? this.stream : undefined);
+    call.answer(kind === 'voice' ? this.stream : undefined, this.relay ? { sdpTransform: thrifty } : {});
     this.hold(call, kind, who, kind + ':' + call.peer);
   }
   hold(call, kind, pid, key) {

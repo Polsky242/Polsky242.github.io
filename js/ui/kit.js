@@ -75,12 +75,15 @@ export function RelayBox() {
     ${on && st?.ok && html`<p class="good" role="status">Проверено: сообщение прошло через пересылку. Отправь друзьям ссылку заново.</p>`}
     <details class="relay" open=${stuck || undefined}><summary>${on ? 'Пересылка включена' : 'Друг не может войти?'}</summary>
       ${on ? html`<p>Если напрямую не выходит, связь пойдёт через пересылку. Её настройки уже внутри ссылки, поэтому старую ссылку замени новой.</p><button type="button" class="btn" onClick=${() => { session.dropRelay(); setSt(null); }}>Убрать пересылку</button>`
-      : html`<p>VPN, мобильный интернет и рабочие сети часто не пускают браузеры друг к другу. Тогда нужен сервер пересылки. Настроить его надо один раз.</p>
-        <ol><li>Заведи бесплатный аккаунт на <a href="https://dashboard.metered.ca/signup" target="_blank" rel="noopener">metered.ca</a>.</li><li>Открой раздел TURN Server, потом Credentials, и нажми Create Credential.</li><li>Нажми Get credential, потом Show ICE Servers Array. Скопируй весь блок и вставь сюда.</li></ol>
+      : html`<p>VPN, мобильный интернет и рабочие сети часто не пускают браузеры друг к другу. Тогда нужна пересылка. Её можно запустить на своём компьютере.</p>
+        <ol><li>Скачай <a href="relay/dnd-svyaz-windows.zip" download>программу «Связь»</a> для Windows и распакуй.</li><li>Запусти её перед игрой и делай, что она просит. В первый раз понадобится бесплатный аккаунт <a href="https://fortunnels.ru/?register=1" target="_blank" rel="noopener">ForTunnels</a>.</li><li>Она сама передаст настройки сюда. Не закрывай её до конца игры.</li></ol>
+        <p class="hint">Бесплатно ForTunnels даёт 1 ГБ в месяц.</p>
+        <details><summary>У меня есть свой сервер TURN</summary>
         <label class="field"><span>Настройки пересылки</span><textarea id="relay" rows="4" autocomplete="off" spellcheck="false" value=${text} onInput=${e => setText(e.target.value)}></textarea></label>
         <button type="button" class="btn" disabled=${!text.trim() || st?.wait} onClick=${save}>${st?.wait ? 'Проверяю…' : 'Проверить и включить'}</button>
         ${st?.why && html`<p class="warn" role="status">${RELAY_BAD[st.why]}</p>`}
-        <p class="hint">Подойдёт и любой другой сервер TURN. Имя и пароль попадут в ссылку для друзей, поэтому не выкладывай её в открытый доступ.</p>`}
+        <p class="hint">Подойдёт и готовый сервис, например <a href="https://www.metered.ca/tools/openrelay/" target="_blank" rel="noopener">Metered</a>: скопируй оттуда блок iceServers целиком.</p></details>
+        <p class="hint">Имя и пароль от пересылки попадут в ссылку для друзей, поэтому не выкладывай её в открытый доступ.</p>`}
     </details>`;
 }
 

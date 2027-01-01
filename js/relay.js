@@ -20,6 +20,9 @@ export function unpackRelay(s) {
 }
 export const iceWith = r => (good(r) ? [...CONFIG.ice, { urls: r.urls, username: r.username, credential: r.credential }] : CONFIG.ice);
 
+/** Через пересылку каждый мегабайт на счету: в тишине звук не шлём, речь сжимаем до 24 кбит/с. Для голоса этого хватает. */
+export const thrifty = sdp => { const id = sdp.match(/a=rtpmap:(\d+) opus\//i)?.[1]; return id ? sdp.replace(new RegExp(`(a=fmtp:${id} [^\\r\\n]*)`), (m, a) => (/usedtx/.test(a) ? a : a + ';usedtx=1;maxaveragebitrate=24000')) : sdp; };
+
 /** Настоящая проверка: гоняет сообщение от себя к себе только через пересылку. */
 export async function testRelay(r, ms = 15000) {
   const conf = { iceServers: [{ urls: r.urls, username: r.username, credential: r.credential }], iceTransportPolicy: 'relay' };

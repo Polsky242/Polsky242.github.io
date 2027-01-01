@@ -10,7 +10,7 @@ import { BrowserVoice, PhraseEars, askShort, isLocal } from './brain.js';
 import { adventureById } from './adventures/index.js';
 import { buildHero, cleanName } from './rules.js';
 import { trace } from './trace.js';
-import { packRelay, parseRelay, testRelay } from './relay.js';
+import { packRelay, parseRelay, testRelay, unpackRelay } from './relay.js';
 
 // ——— память браузера. Может быть недоступна, поэтому всё в try ———
 export const disk = {
@@ -44,6 +44,7 @@ class Session {
     this.subs = new Set(); this.sound = new Sound(); this.role = null; this.s = null; this.net = 'idle'; this.caption = null; this.heard = null; this.notice = null;
     const me = disk.get('me') || {};
     this.me = { pid: me.pid || newId(), name: me.name || '' };
+    addEventListener('storage', e => { if (e.key === 'dnd.relay' && this.isHost) { this.spread(this.relay); if (this.relay) this.tell('Настройки пересылки обновились. Отправь друзьям ссылку заново.'); } });
     this.home = this.me.pid; this.sound.device = disk.get('mic', ''); this.sound.people = disk.get('vols', {});
     disk.set('me', this.me);
     addEventListener('pagehide', () => this.save(true));
@@ -69,6 +70,20 @@ class Session {
     const out = await testRelay(r); trace('сеть', `проверка пересылки: ${out.ok ? 'работает' : out.why}`);
     if (out.ok) { disk.set('relay', r); this.spread(r); }
     return out;
+  }
+  /** Программа «Связь» открывает сайт с готовыми настройками. Они живут, пока она запущена. */
+  async adoptRelay(packed) {
+    const r = unpackRelay(packed); if (!r) return;
+    this.tell('Проверяю пересылку…');
+    const out = await testRelay(r); trace('сеть', `пересылка из программы: ${out.ok ? 'работает' : out.why}`);
+    if (!out.ok) return this.tell('Пересылка из программы не ответила. Закрой программу и запусти ещё раз.', 'bad');
+    disk.set('relay', { ...r, temp: true }); this.spread(this.relay);
+    this.tell('Пересылка включена. Открой комнату и отправь друзьям ссылку из неё.');
+  }
+  /** Настройки из программы устаревают, когда её закрывают. Мёртвые в ссылку не кладём. */
+  async freshRelay() {
+    const r = this.relay; if (!r?.temp || (await testRelay(r, 9000)).ok || this.relay?.credential !== r.credential) return;
+    this.dropRelay(); this.tell('Пересылка больше не отвечает, я её убрал. Если друг не сможет войти, запусти программу «Связь» ещё раз.', 'bad');
   }
   dropRelay() { disk.del('relay'); this.spread(null); }
   spread(r) { this.stuck = false; this.link?.setRelay(r); this.broadcast({ t: 'relay', r }); this.emit(); }
@@ -113,6 +128,7 @@ class Session {
         voice: () => this.emit(),
       },
     });
+    this.freshRelay();
     this.link.setStream(this.sound.local);
     this.ownMic();
     this.changed();
