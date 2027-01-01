@@ -26,7 +26,7 @@ export function Home({ go, room }) {
       <button class="save" disabled=${!!busy} onClick=${() => open(g)}><b>${g.title}</b><span>${[g.phase === 'end' ? 'Пройдено' : g.phase === 'lobby' ? 'Отряд собирается' : g.place, g.heroes.join(', ')].filter(Boolean).join('. ')}</span><span class="dim">${busy === g.room ? 'Открываю…' : ago(g.t)}</span></button>
       <button class="btn quiet" aria-label=${`Удалить партию «${g.title}»`} onClick=${() => { forgetGame(g.room); setGames(savedGames()); }}><${Icon} name="close" /></button></li>`)}</ul></section>`}
     <section class="band"><h2>Ваншоты</h2>
-      <div class="cards">${ADVENTURES.map(a => html`<button class="card" key=${a.id} onClick=${() => go('setup', a.id)}><img src=${scene(a.cover).url} alt="" loading="lazy" /><b>${a.title}</b><span>${a.teaser}</span><span class="dim">${a.mood}. ${a.hours}.</span></button>`)}</div>
+      <div class="cards">${ADVENTURES.map(a => html`<button class="card" key=${a.id} onClick=${() => go('setup', a.id)}><img src=${scene(a.cover).url} alt="" loading="lazy" /><b>${a.title}</b><span>${a.teaser}</span><span class="dim">${a.mood}. <i class="nb">${a.hours}.</i></span></button>`)}</div>
       <p class="hint">Можно загрузить и свою историю: текст, docx или pdf.</p>
     </section>
     <section class="band how"><h2>Как проходит игра</h2>
@@ -71,7 +71,7 @@ export function Setup({ go, pick }) {
     <div class="banner"><${Scene} id=${story?.cover || 'tavern'} /><div class="banner-text"><button class="btn quiet" onClick=${() => go('home')}><${Icon} name="back" />На главную</button><h1>${story?.title || 'Своя история'}</h1><p>${story ? (story.custom ? `Частей: ${story.chapters.length}. Мастер будет открывать их по ходу игры.` : story.teaser) : 'Загрузи файл, и мастер проведёт по нему отряд.'}</p></div></div>
     <div class="setup-body">
       <section><h2>Приключение</h2>
-        <div class="picks classes">${ADVENTURES.map(a => html`<${Choice} key=${a.id} big on=${id === a.id} title=${a.title} note=${`${a.mood}. ${a.hours}.`} onClick=${() => setId(a.id)} />`)}
+        <div class="picks classes">${ADVENTURES.map(a => html`<${Choice} key=${a.id} big on=${id === a.id} title=${a.title} note=${html`${a.mood}. <i class="nb">${a.hours}.</i>`} onClick=${() => setId(a.id)} />`)}
           <${Choice} big on=${id === 'custom'} title=${own ? own.title : 'Своя история'} note=${own ? 'Загруженная история' : 'Файл txt, md, docx или pdf'} onClick=${() => setId('custom')} /></div>
         ${id === 'custom' && html`<div class="upload"><label class="btn"><input type="file" accept=".txt,.md,.docx,.pdf" onChange=${e => e.target.files[0] && load(e.target.files[0])} />${own ? 'Загрузить другой файл' : 'Выбрать файл'}</label>
           <details><summary>Вставить текстом</summary><${PasteStory} onText=${load} /></details>
