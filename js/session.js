@@ -197,7 +197,7 @@ class Session {
   setMaster(pid) {   // pid игрока или 'ai'
     if (!this.isHost) return;
     this.s.master = pid === 'ai' ? { ...this.s.master, kind: 'ai', pid: null } : { ...this.s.master, kind: 'human', pid };
-    if (pid !== 'ai' && this.s.phase === 'game' && !this.s.chapter) this.game.skipIntro();
+    if (pid !== 'ai' && this.s.phase === 'game' && !this.s.chapter && !this.s.off) this.game.skipIntro();
     if (pid !== 'ai' && pid !== this.me.pid) this.link.send({ t: 'story', story: this.story }, pid);
     this.changed();
   }

@@ -125,14 +125,14 @@ export class Game {
   start() {
     this.s.phase = 'game';
     const first = this.story.chapters[0];
-    if (this.s.master.kind === 'ai' && !this.s.chapter && first && this.party().length) {
+    if (this.s.master.kind === 'ai' && !this.s.chapter && !this.s.off && first && this.party().length) {
       const p = prologueOf(this.story);
       this.s.intro = { beats: beatsOf(this.party()), at: 0, turns: 0, bond: BONDS[d(BONDS.length) - 1] };
       this.s.place = p.place; this.s.scene = p.scene;
       this.log('scene', p.place); this.changed();
       return;
     }
-    if (!this.s.chapter && first) this.openChapter(first.id, true);
+    if (!this.s.chapter && !this.s.off && first) this.openChapter(first.id, true);
     this.changed();
   }
 
@@ -146,7 +146,7 @@ export class Game {
   nextBeat() {
     const it = this.s.intro;
     if (!it) return { error: 'Пролог уже закончен. Веди приключение.' };
-    if (it.at === it.beats.length - 1) return { error: `Это последний шаг. Когда герои согласятся, вызови open_chapter с id ${this.story.chapters[0].id}.` };
+    if (it.at === it.beats.length - 1) return { error: `Это последний шаг. Когда герои согласятся, вызови open_chapter с id ${this.story.chapters[0].id}. Если отказались, вызови go_off_story.` };
     do it.at++; while (it.beats[it.at].startsWith('hero:') && !this.party().some(h => 'hero:' + h.pid === it.beats[it.at]));
     it.turns = 0; this.changed();
     return { следующий_шаг: this.introText() };
@@ -595,12 +595,21 @@ export class Game {
     const list = this.story.chapters, n = norm(q);
     return list.find(c => c.id === q) || list.find(c => norm(c.title) === n) || (n && list.find(c => norm(c.title).includes(n) || n.includes(norm(c.title)))) || null;
   }
+  /** Отряд ушёл с сюжета: место придумывает мастер, пролог на этом закончен. */
+  goOff({ place, scene, story }, allowed) {
+    this.s.intro = null; this.s.chapter = null;
+    this.s.off = String(story || 'идут своей дорогой').slice(0, 300);
+    this.s.place = String(place || 'Вдали от дороги').slice(0, 60);
+    if (allowed.includes(scene)) this.s.scene = scene;
+    this.log('scene', this.s.place); this.changed();
+    return { место: this.s.place, дальше: 'Сюжет их больше не держит. Опиши место и последствия их выбора, потом отдай слово игрокам.' };
+  }
   openChapter(q, quiet) {
     const c = this.chapterBy(q);
     if (!c) return { error: `Места «${q}» нет. Есть: ${this.story.chapters.map(x => x.id).join(', ')}.` };
     const it = this.s.intro;
-    if (it && it.at < it.beats.length - 1) return { error: 'Ещё рано: пролог не закончен. Доиграй текущий шаг и вызови next_beat.' };
-    this.s.intro = null;
+    if (it && it.at < it.beats.length - 1) return { error: 'Ещё рано: пролог не закончен. Доиграй текущий шаг и вызови next_beat. Если игроки ломают пролог, вызови go_off_story.' };
+    this.s.intro = null; this.s.off = null;
     this.s.chapter = c.id;
     this.s.place = c.title;
     if (c.scene) this.s.scene = c.scene;
