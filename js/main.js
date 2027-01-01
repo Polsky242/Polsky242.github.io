@@ -23,5 +23,6 @@ function App() {
     : at.page === 'join' ? html`<${Join} room=${at.room} go=${go} />` : at.page === 'setup' ? html`<${Setup} go=${go} pick=${at.pick} key=${at.pick} />` : html`<${Home} go=${go} room=${at.room} />`;
   return html`${view}${session.notice && html`<div class=${'toast ' + session.notice.kind} role="status" key=${session.notice.id}>${session.notice.text}</div>`}`;
 }
+navigator.serviceWorker?.register('sw.js').catch(() => { /* частный режим: обойдёмся */ });
 document.getElementById('app').textContent = '';
 render(html`<${App} />`, document.getElementById('app'));
