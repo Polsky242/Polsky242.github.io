@@ -1,5 +1,5 @@
 // Всё до начала игры: главная, создание комнаты, вход по ссылке, сбор отряда и финал.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { ADVENTURES, adventureById } from '../adventures/index.js';
 import { VOICES, TONES } from '../config.js';
@@ -105,12 +105,12 @@ export function Join({ room, go }) {
     <button type="button" class="btn quiet" onClick=${() => go('home')}>На главную</button></form></main>`;
 }
 
-const NET = { connecting: 'Подключаюсь к комнате…', nohost: 'Хозяин ещё не открыл комнату. Жду его.', lost: 'Связь с хозяином пропала. Переподключаюсь.', offline: 'Нет связи с сервером знакомств. Пробую снова.', busy: 'Освобождаю адрес комнаты после прошлого раза. Это займёт до минуты.', full: 'В комнате уже четверо, мест нет.', unsupported: 'Этот браузер не умеет голосовую связь. Открой ссылку в Chrome, Edge, Firefox или Safari.' };
+const NET = { connecting: 'Подключаюсь к комнате…', dialing: 'Комната нашлась. Соединяюсь с хозяином…', blocked: 'Комната есть, но прямое соединение не проходит. Обычно мешает VPN, рабочая сеть или блокировщик. Попробуй другую сеть или выключи VPN, я пока пробую дальше.', nohost: 'Хозяин ещё не открыл комнату. Жду его.', lost: 'Связь с хозяином пропала. Переподключаюсь.', offline: 'Нет связи с сервером знакомств. Пробую снова.', busy: 'Освобождаю адрес комнаты после прошлого раза. Это займёт до минуты.', full: 'В комнате уже четверо, мест нет.', unsupported: 'Этот браузер не умеет голосовую связь. Открой ссылку в Chrome, Edge, Firefox или Safari.' };
 export const netText = s => NET[s];
 
 export function Waiting() {
   useTone('tavern');
-  return html`<main class="join"><${Scene} id="tavern" /><div class="sheet-card" role="status"><h1>${session.net === 'full' ? 'Мест нет' : 'Одну минуту'}</h1><p>${NET[session.net] || 'Подключаюсь к комнате…'}</p><button class="btn" onClick=${() => session.leave()}>На главную</button></div></main>`;
+  return html`<main class="join"><${Scene} id="tavern" /><div class="sheet-card" role="status"><h1>${session.net === 'full' ? 'Мест нет' : 'Одну минуту'}</h1><p>${NET[session.net] || 'Подключаюсь к комнате…'}</p><button class="btn" onClick=${() => session.leave()}>На главную</button><${TraceBox} /></div></main>`;
 }
 
 export function MicNote() {
@@ -132,7 +132,7 @@ export function Lobby() {
       <${MicNote} />
       <section class="invite"><h2>Ссылка для друзей</h2><${CopyLink} value=${session.link_} /><p class="hint">Отправь её в любой чат. Комната живёт, пока открыта вкладка у ${session.isHost ? 'тебя' : 'хозяина'}.</p></section>
       <section><h2>За столом</h2><ul class="seats">
-        ${list.map(p => { const h = s.heroes[p.pid]; return html`<li key=${p.pid} class=${cx(!p.online && 'away')}><${Level} of=${p.pid} /><div><b>${p.name}${p.pid === me ? ' (ты)' : ''}</b><span>${p.pid === gm ? 'Мастер игры' : h ? `${h.name}, ${h.raceName.toLowerCase()}, ${h.clsName.toLowerCase()}` : p.online ? 'создаёт героя' : 'не в сети'}${p.mic === 'none' ? ', без микрофона' : p.mic === 'off' ? ', микрофон выключен' : ''}</span></div>${session.isHost && p.pid !== me && html`<button class="btn quiet" aria-label=${`Убрать игрока ${p.name}`} onClick=${() => session.kick(p.pid)}><${Icon} name="close" /></button>`}</li>`; })}
+        ${list.map(p => { const h = s.heroes[p.pid]; return html`<li key=${p.pid} class=${cx(!p.online && 'away')}><${Level} of=${p.pid} /><div><b>${p.name}${p.pid === me ? ' (ты)' : ''}</b><span>${p.pid === gm ? 'Мастер игры' : h ? `${h.name}, ${h.raceName.toLowerCase()}, ${h.clsName.toLowerCase()}` : p.online ? 'создаёт героя' : 'не в сети'}${p.mic === 'none' ? ', без микрофона' : p.mic === 'off' ? ', микрофон выключен' : ''}${session.silent(p.pid) ? ', голос пока не соединился' : ''}</span></div>${session.isHost && p.pid !== me && html`<button class="btn quiet" aria-label=${`Убрать игрока ${p.name}`} onClick=${() => session.kick(p.pid)}><${Icon} name="close" /></button>`}</li>`; })}
         ${Array.from({ length: Math.max(0, SEATS - list.length) }, (_, i) => html`<li key=${'e' + i} class="empty"><div><span>Свободное место</span></div></li>`)}</ul></section>
       <section><h2>Мастер</h2>${session.isHost
         ? html`<div class="picks">${(ai || disk.get('key')) && html`<${Choice} on=${ai} title="ИИ-мастер" onClick=${() => session.setMaster('ai')} />`}${list.map(p => html`<${Choice} key=${p.pid} on=${p.pid === gm} title=${p.name} onClick=${() => session.setMaster(p.pid)} />`)}</div>`
@@ -142,6 +142,7 @@ export function Lobby() {
         ${session.isHost ? html`<button class="btn main large" disabled=${!ready} onClick=${() => session.start()}>Начать игру</button>` : hero || me === gm ? html`<p class="hint">Всё готово. Игру начинает хозяин комнаты.</p>` : ''}
         ${session.isHost && !ready && html`<p class="hint">${others.length ? `Ещё создают героев: ${others.join(', ')}.` : me !== gm && !hero ? 'Сначала создай героя.' : 'Нужен хотя бы один герой. Отправь друзьям ссылку.'}</p>`}
       </div>
+      <${TraceBox} />
     </div></main>`;
 }
 

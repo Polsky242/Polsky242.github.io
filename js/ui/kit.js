@@ -2,14 +2,17 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact-htm.js';
 import { scene } from '../scenes.js';
 import { session } from '../session.js';
+import { traceText } from '../trace.js';
 
 export { html, useEffect, useLayoutEffect, useRef, useState };
 export const cx = (...a) => a.filter(Boolean).join(' ');
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+let painted = false;
 export function useTone(id) {
   useLayoutEffect(() => {
     const [bg, panel, ink, acc] = scene(id).tone, st = document.documentElement.style;
+    if (!painted) { painted = true; st.transition = 'none'; setTimeout(() => { st.transition = ''; }, 60); }   // первый экран сразу в своих цветах
     st.setProperty('--bg', bg); st.setProperty('--panel', panel); st.setProperty('--ink', ink); st.setProperty('--acc', acc);
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', bg);
   }, [id]);
@@ -61,6 +64,14 @@ export function CopyLink({ value }) {
   const [done, setDone] = useState(false), ref = useRef();
   const copy = async () => { try { await navigator.clipboard.writeText(value); setDone(true); setTimeout(() => setDone(false), 2200); } catch { ref.current.select(); } };
   return html`<div class="copy"><input ref=${ref} readonly value=${value} aria-label="Ссылка для друзей" onFocus=${e => e.target.select()} /><button class="btn main" onClick=${copy}>${done ? 'Скопировано' : 'Скопировать'}</button></div>`;
+}
+
+/** Журнал связи: помогает понять, почему не соединяется. */
+export function TraceBox() {
+  const [text, setText] = useState('');
+  useEffect(() => { if (!text) return; const t = setInterval(() => setText(traceText()), 1500); return () => clearInterval(t); }, [!!text]);
+  const copy = () => navigator.clipboard.writeText(traceText()).then(() => session.tell('Журнал связи скопирован.'), () => session.tell('Браузер не дал скопировать. Выдели текст журнала вручную.', 'bad'));
+  return html`<details class="trace" onToggle=${e => setText(e.currentTarget.open ? traceText() : '')}><summary>Журнал связи</summary><p class="hint">По нему видно, где оборвалась связь. Ключа и разговоров в нём нет.</p><pre tabindex="0">${text}</pre><button type="button" class="btn" onClick=${copy}>Скопировать журнал</button></details>`;
 }
 
 /** Живая полоска громкости. Обновляется сама, без перерисовки всего экрана. */

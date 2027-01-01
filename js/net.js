@@ -26,7 +26,7 @@ export class Link {
     peer.on('error', e => {
       if (this.dead) return;
       trace('сеть', `${e.type} ${e.message}`);
-      if (e.type === 'peer-unavailable') { if (!this.host) { this.on.status('nohost'); this.redial(3000); } return; }
+      if (e.type === 'peer-unavailable') { if (!this.host) { clearTimeout(this.openTimer); this.blocked = false; this.on.status('nohost'); this.redial(3000); } return; }
       if (e.type === 'unavailable-id') { this.on.status('busy'); this.restart(3000); return; }
       if (['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable'].includes(e.type)) { if (!this.conns.size) this.on.status('offline'); this.restart(Math.min(15000, 2500 * ++this.tries)); return; }
       if (e.type === 'browser-incompatible') this.on.status('unsupported');
@@ -41,16 +41,20 @@ export class Link {
     const c = this.peer.connect(hostId(this.room), { reliable: true });
     if (!c) return this.redial(2500);
     this.conn = c;
-    c.on('open', () => { trace('сеть', 'канал к хозяину открыт'); this.lastSeen = Date.now(); this.conns.set('host', c); this.on.status('ready'); this.send({ t: 'hello', ...this.me(), peer: this.id }); });
+    if (!this.blocked) this.on.status('dialing');
+    c.on('iceStateChanged', s => trace('сеть', `канал к хозяину: ${s}`));
+    c.on('open', () => { trace('сеть', 'канал к хозяину открыт'); this.blocked = false; this.lastSeen = Date.now(); this.conns.set('host', c); this.on.status('ready'); this.send({ t: 'hello', ...this.me(), peer: this.id }); });
     c.on('data', d => { this.lastSeen = Date.now(); this.read('host', d); });
     c.on('close', () => { if (this.conn === c && !this.dead) { this.conns.delete('host'); this.on.status('lost'); this.redial(1500); } });
     clearTimeout(this.openTimer);
-    this.openTimer = setTimeout(() => { if (this.conn === c && !c.open) { c.close(); this.redial(500); } }, 12000);
+    // Комната нашлась, но прямое соединение не проходит: обычно мешает сеть, VPN или блокировщик.
+    this.openTimer = setTimeout(() => { if (this.conn === c && !c.open && !this.dead) { trace('сеть', 'канал не открылся за 12 секунд'); this.blocked = true; this.on.status('blocked'); c.close(); this.redial(500); } }, 12000);
   }
   redial(ms) { clearTimeout(this.dialAgain); this.dialAgain = setTimeout(() => { if (this.dead) return; if (this.peer.destroyed) return this.restart(200); if (this.peer.disconnected) return this.redial(1500); this.dial(); }, ms); }
   accept(c) {
     if (!this.host) return c.close();
     c.seen = Date.now();
+    c.on('iceStateChanged', s => trace('сеть', `канал к гостю: ${s}`));
     c.on('data', d => { c.seen = Date.now(); this.read(c, d); });
     c.on('close', () => this.lose(c));
   }
@@ -115,8 +119,15 @@ export class Link {
     call.on('stream', s => { if (item.sid === s.id) return; item.sid = s.id; this.on.stream(kind === 'master' ? 'master' : pid, s, kind); });
     const end = () => { if (this.calls.get(key) === item) this.end(key); };
     call.on('close', end); call.on('error', end);
-    call.on('iceStateChanged', s => { trace('звонок', `${kind} ${s}`); if (s === 'failed') { call.close(); end(); } });
+    call.on('iceStateChanged', s => { item.ice = s; trace('звонок', `${kind} ${s}`); this.on.voice?.(); if (s === 'failed') { call.close(); end(); } });
     if (!item.sid) setTimeout(() => { if (this.calls.get(key) === item && !item.sid && kind === 'voice') { call.close(); end(); } }, 15000);
+  }
+  /** Слышно ли этого игрока: голос соединился, ещё соединяется или не проходит. */
+  hears(pid) {
+    const c = [...this.calls.values()].find(x => x.kind === 'voice' && x.pid === pid);
+    if (c && ['connected', 'completed'].includes(c.ice)) { this.mute?.delete(pid); return true; }
+    this.mute ||= new Map(); if (!this.mute.has(pid)) this.mute.set(pid, Date.now());
+    return Date.now() - this.mute.get(pid) < 9000;
   }
   end(key) { const c = this.calls.get(key); this.calls.delete(key); if (c?.sid) this.on.streamEnd?.(c.kind === 'master' ? 'master' : c.pid); }
 }

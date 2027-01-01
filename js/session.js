@@ -90,6 +90,7 @@ class Session {
         message: (pid, m) => this.handle(pid, m),
         stream: (who, stream, kind) => { this.sound.play(who, stream, kind); if (kind === 'voice') this.hearing?.add(who, who); this.emit(); },
         streamEnd: who => { this.hearing?.remove(who); this.sound.drop(who); this.emit(); },
+        voice: () => this.emit(),
       },
     });
     this.link.setStream(this.sound.local);
@@ -200,6 +201,7 @@ class Session {
         message: (_, m) => this.fromHost(m),
         stream: (who, stream, kind) => { this.sound.play(who, stream, kind); this.emit(); },
         streamEnd: who => { this.sound.drop(who); this.emit(); },
+        voice: () => this.emit(),
       },
     });
     this.link.setStream(this.sound.local);
@@ -231,6 +233,8 @@ class Session {
   }
   toggleMic() { this.sound.mute(!this.sound.muted); this.ownMic(); this.localEars(); this.emit(); }
   async retryMic() { const ok = await this.sound.openMic(); this.link?.setStream(this.sound.local); this.ownMic(); if (this.isHost) this.hearing?.add(this.me.pid, 'me'); this.emit(); return ok; }
+  /** Игрок в сети, но его голос до нас не доходит. */
+  silent(pid) { const p = this.s?.players[pid]; return !!p?.online && !!p.peer && pid !== this.me.pid && !!this.link && !this.link.hears(pid); }
   levelOf(pid) { return this.sound.level(pid === this.me.pid ? 'me' : pid); }
   masterLevel() { return this.isHost ? this.sound.voice?.level() || 0 : this.sound.level('master'); }
   async stayAwake() { try { this.lock = await navigator.wakeLock?.request('screen'); } catch { /* не поддерживается */ } }

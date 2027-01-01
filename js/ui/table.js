@@ -1,12 +1,11 @@
 // Игровой стол: сцена, герои, рассказ мастера, кубики и лист героя.
-import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, useTone, cx } from './kit.js';
+import { html, useEffect, useRef, useState, Scene, CopyLink, Level, Choice, Icon, TraceBox, useTone, cx } from './kit.js';
 import { Builder } from './builder.js';
 import { GmPanel } from './gm.js';
 import { MicNote, netText } from './pages.js';
 import { playDice, clatter } from '../dice.js';
 import { STATS, armorOf, attackBonus, enemyMood, signed, sumFx } from '../rules.js';
 import { disk, session } from '../session.js';
-import { traceText } from '../trace.js';
 
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const GM_STATE = { connecting: 'Садится за стол…', listening: 'Слушает. Скажи «Мастер»', thinking: 'Думает…', speaking: 'Говорит', dice: 'Ждёт бросок', limit: 'Лимит Google, вернётся через минуту', error: 'Не отвечает', paused: 'На паузе' };
@@ -52,7 +51,7 @@ function Party() {
       <div><b>${s.master.kind === 'ai' ? 'Мастер' : `${s.players[s.master.pid]?.name || 'Мастер'}`}</b><span>${s.master.kind === 'ai' ? GM_STATE[s.gm?.state] || 'Мастер' : 'ведёт игру'}</span></div><${Level} master=${s.master.kind === 'ai'} of=${s.master.pid} /></li>
     ${Object.values(s.heroes).filter(h => h.pid !== s.master.pid && s.players[h.pid]).map(h => html`<li key=${h.pid} class=${cx('seat', h.down && 'down', now?.k === 'h' && now.id === h.pid && 'turn', !s.players[h.pid].online && 'away')}>
       <div class="face">${h.name[0]}</div>
-      <div><b>${h.name}</b><span>${h.down ? 'без сознания' : !s.players[h.pid].online ? 'отошёл' : `${h.clsName}${s.players[h.pid].mic === 'off' ? ', молчит' : ''}`}</span>
+      <div><b>${h.name}</b><span>${h.down ? 'без сознания' : !s.players[h.pid].online ? 'отошёл' : session.silent(h.pid) ? 'голос не соединился' : `${h.clsName}${s.players[h.pid].mic === 'off' ? ', молчит' : ''}`}</span>
         <div class="hp" role="img" aria-label=${`Здоровье ${h.hp} из ${h.maxHp}`}><i style=${`width:${h.hp / h.maxHp * 100}%`}></i><em>${h.hp}/${h.maxHp}</em></div></div><${Level} of=${h.pid} /></li>`)}
   </ul>`;
 }
@@ -158,6 +157,6 @@ function Menu({ close }) {
     ${session.sound.blocked && html`<button class="btn wide" onClick=${() => session.sound.unblock()}>Включить звук</button>`}
     <button class="btn wide" onClick=${() => session.leave()}>${session.isHost ? 'Сохранить и выйти' : 'Выйти из игры'}</button>
     <p class="hint">${session.isHost ? 'Партия хранится в этом браузере. Продолжить можно с главной страницы по той же ссылке.' : 'Вернуться можно по той же ссылке: герой тебя дождётся.'}</p>
-    <h3>Если что-то сломалось</h3><button class="btn wide" onClick=${() => navigator.clipboard.writeText(traceText()).then(() => session.tell('Журнал связи скопирован.'), () => session.tell('Браузер не дал скопировать журнал.', 'bad'))}>Скопировать журнал связи</button><p class="hint">По нему видно, где оборвалась связь. Ключа и разговоров в журнале нет.</p>
+    <${TraceBox} />
   </div></div>`;
 }
