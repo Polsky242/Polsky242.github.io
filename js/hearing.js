@@ -1,0 +1,86 @@
+// Кто что сказал. Превращает голоса игроков в реплики и решает, обращаются ли к мастеру.
+import { Ears } from './gemini.js';
+
+const WAKE = /(^|[^а-яёa-z])(мастер|master)(?![а-яёa-z])/i;
+export const calledMaster = text => WAKE.test(text);
+const words = s => String(s).toLowerCase().replace(/ё/g, 'е').match(/[а-яa-z]{4,}/g) || [];
+
+export class Hearing {
+  /**
+   * on: { heard(pid, text, done, called), called(pid, text, chat), trouble(why, text) }
+   * echo(): последние слова мастера, чтобы не принять его голос из колонок за реплику игрока.
+   */
+  constructor({ key, sound, vocab, echo, on }) { Object.assign(this, { key, sound, vocab, echo, on, people: new Map(), chat: [], mode: 'gemini' }); }
+
+  /** node: имя дорожки в Sound. */
+  async add(pid, node) {
+    this.remove(pid);
+    const p = { pid, node, text: '', talking: false, ended: 0 };
+    this.people.set(pid, p);
+    if (this.mode !== 'gemini') return;
+    p.ears = new Ears({
+      key: this.key, words: this.vocab,
+      on: {
+        start: () => { p.talking = true; if (p.text) clearTimeout(p.timer); },
+        end: () => { p.talking = false; p.ended = Date.now(); if (p.text) this.wait(p, 3200); },
+        partial: t => this.on.heard(pid, this.glue(p.text, t), false, calledMaster(this.glue(p.text, t))),
+        final: t => this.final(pid, t),
+        fail: (why, text) => this.fail(why, text),
+      },
+    });
+    await this.sound.tap(node, (pcm, rms) => p.ears?.feed(pcm, rms));
+  }
+  remove(pid) { const p = this.people.get(pid); if (!p) return; clearTimeout(p.timer); p.ears?.close(); this.people.delete(pid); }
+  fail(why, text) {
+    if (this.mode !== 'gemini') return;
+    this.mode = 'browser';                                 // дальше речь распознают браузеры самих игроков
+    for (const p of this.people.values()) { p.ears?.close(); p.ears = null; }
+    this.on.trouble(why, text);
+  }
+  glue(a, b) { return [a, b].filter(Boolean).join(' ').trim(); }
+
+  /** Готовая фраза. Ждём мгновение: вдруг игрок перевёл дух и продолжит. */
+  final(pid, text) {
+    const p = this.people.get(pid) || { pid, text: '', talking: false, ended: Date.now() };
+    this.people.set(pid, p);
+    p.text = this.glue(p.text, String(text).slice(0, 700));
+    this.on.heard(pid, p.text, false, calledMaster(p.text));
+    this.wait(p, p.talking ? 3200 : Math.max(60, (/[.!?…]$/.test(p.text) ? 420 : 900) - (Date.now() - p.ended)));
+  }
+  wait(p, ms) { clearTimeout(p.timer); p.timer = setTimeout(() => (p.talking ? this.wait(p, 1200) : this.commit(p)), ms); }
+  commit(p) {
+    const text = p.text.trim(); p.text = '';
+    if (!text || this.isEcho(text)) return;
+    const called = calledMaster(text);
+    this.on.heard(p.pid, text, true, called);
+    if (called) this.on.called(p.pid, text, this.chat.splice(0));
+    else { this.chat.push({ pid: p.pid, text }); if (this.chat.length > 14) this.chat.shift(); }
+  }
+  isEcho(text) {
+    const mine = words(text), said = new Set(words(this.echo()));
+    return mine.length > 3 && mine.filter(w => said.has(w)).length / mine.length > 0.75;
+  }
+  close() { for (const pid of [...this.people.keys()]) this.remove(pid); }
+}
+
+/** Распознавание силами браузера (Chrome, Edge). Запасной путь и субтитры для мастера-человека. */
+export class BrowserEars {
+  static get ok() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+  constructor(on) { this.on = on; this.run = false; }
+  start() {
+    if (this.run || !BrowserEars.ok) return;
+    this.run = true;
+    const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const go = () => {
+      if (!this.run) return;
+      const r = this.r = new R();
+      r.lang = 'ru-RU'; r.continuous = true; r.interimResults = true;
+      r.onresult = e => { let live = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) this.on(t.trim(), true); else live += t; } if (live) this.on(live.trim(), false); };
+      r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.run = false; };
+      r.onend = () => { if (this.run) setTimeout(go, 250); };
+      try { r.start(); } catch { /* уже запущено */ }
+    };
+    go();
+  }
+  stop() { this.run = false; try { this.r?.stop(); } catch { /* не запущено */ } }
+}

@@ -1,18 +1,28 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Hello Gleb</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-:root{color-scheme:light dark}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:light-dark(#fff,#111);color:light-dark(#111,#fff);font-family:system-ui,sans-serif}
-h1{margin:16px;font-size:clamp(40px,10vw,96px);line-height:1.05;text-align:center}
-</style>
+<title>ДнД с ИИ-мастером</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Голосовая ДнД для друзей: создай комнату, отправь ссылку и играй, а мастером будет ИИ или кто-то из вас.">
+<meta name="theme-color" content="#0a1322">
+<meta property="og:title" content="ДнД с ИИ-мастером">
+<meta property="og:description" content="Тебя зовут в партию. Нужны только браузер и микрофон.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://polsky242.github.io/">
+<meta property="og:image" content="https://polsky242.github.io/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/piazzolla-cyrillic-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/alegreya-sans-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<h1>hello Gleb</h1>
+<div id="app"><p style="padding:24px">Накрываем на стол…</p></div>
+<noscript><p style="padding:24px">Для игры нужен JavaScript: включи его в настройках браузера.</p></noscript>
+<script src="js/vendor/peerjs.min.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
